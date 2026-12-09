@@ -3,9 +3,13 @@ using BetterGenshinImpact.Core.Script;
 using BetterGenshinImpact.Core.Script.Project;
 using BetterGenshinImpact.GameTask;
 using BetterGenshinImpact.GameTask.AutoArtifactSalvage;
+using BetterGenshinImpact.GameTask.AutoCombo.ComboBuild;
+using BetterGenshinImpact.GameTask.AutoCombo.ComboRun;
 using BetterGenshinImpact.GameTask.AutoCook;
+using BetterGenshinImpact.GameTask.AutoBoss;
 using BetterGenshinImpact.GameTask.AutoDomain;
 using BetterGenshinImpact.GameTask.AutoFight;
+using BetterGenshinImpact.GameTask.AutoFight.Factory;
 using BetterGenshinImpact.GameTask.AutoFishing;
 using BetterGenshinImpact.GameTask.AutoLeyLineOutcrop;
 using BetterGenshinImpact.GameTask.AutoGeniusInvokation;
@@ -17,15 +21,18 @@ using BetterGenshinImpact.GameTask.GetGridIcons;
 using BetterGenshinImpact.GameTask.Model.GameUI;
 using BetterGenshinImpact.GameTask.UseRedeemCode;
 using BetterGenshinImpact.Helpers;
+using BetterGenshinImpact.Helpers.Ui;
 using BetterGenshinImpact.Service.Interface;
 using BetterGenshinImpact.View.Pages;
 using BetterGenshinImpact.View.Windows;
 using BetterGenshinImpact.ViewModel.Pages.View;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Frozen;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
@@ -48,6 +55,7 @@ public partial class TaskSettingsPageViewModel : ViewModel
 
     private readonly INavigationService _navigationService;
     private readonly TaskTriggerDispatcher _taskDispatcher;
+    private readonly ILogger<TaskSettingsPageViewModel> _logger = App.GetLogger<TaskSettingsPageViewModel>();
 
     private CancellationTokenSource? _cts;
     private static readonly object _locker = new();
@@ -84,6 +92,12 @@ public partial class TaskSettingsPageViewModel : ViewModel
 
     [ObservableProperty]
     private string _switchAutoDomainButtonText = "启动";
+
+    [ObservableProperty]
+    private bool _switchAutoBossEnabled;
+
+    [ObservableProperty]
+    private string _switchAutoBossButtonText = "启动";
 
     [ObservableProperty]
     private int _autoStygianOnslaughtRoundNum;
@@ -125,15 +139,46 @@ public partial class TaskSettingsPageViewModel : ViewModel
     private string _switchAutoCookButtonText = "启动";
 
     [ObservableProperty]
+    private bool _switchAutoComboEnabled;
+
+    [ObservableProperty]
+    private string _switchAutoComboButtonText = "启动";
+
+    [ObservableProperty]
+    private string _switchAutoComboRunButtonText = "测试运行";
+
+    private bool _autoComboRunRunning;
+
+    private bool _autoComboRunPaused;
+
+    /// <summary>“拉取模型列表”得到的候选模型名；不写入配置，重启后需要重新拉取</summary>
+    [ObservableProperty]
+    private ObservableCollection<string> _autoComboModelNameList = [];
+
+    /// <summary>正在拉取模型列表，用于禁用按钮避免重复请求</summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(FetchAutoComboModelListCommand))]
+    private bool _fetchingAutoComboModelList;
+
+    /// <summary>当前“自动连招”服务商为发鱼站：地址与提示词类配置由网关接管，设置页不再展示</summary>
+    [ObservableProperty]
+    private bool _isAutoComboFishRelief;
+
+    [ObservableProperty]
     private List<string> _domainNameList;
 
     public static List<string> ArtifactSalvageStarList = ["4", "3", "2", "1"];
 
     public static List<int> BossNumList = [1, 2, 3];
 
+    public static List<string> AutoBossNameList = [.. AutoBossData.SupportedBossNames];
+
     public static List<string> AvatarIndexList = ["", "1", "2", "3", "4"];
+    public static List<string> CombatAvatarNameList = [.. AvatarProfiles.GetProfileNames()];
     public static List<string> LeyLineOutcropTypeList = ["启示之花", "藏金之花"];
-    public static List<string> LeyLineOutcropCountryList = ["蒙德", "璃月", "稻妻", "须弥", "枫丹", "纳塔", "挪德卡莱"];
+    public static List<string> LeyLineOutcropCountryList = ["蒙德", "璃月", "稻妻", "须弥", "枫丹", "纳塔", "挪德卡莱", "至冬"];
+    public static List<string> LeyLineOutcropTypeListWithEmpty = ["", .. LeyLineOutcropTypeList];
+    public static List<string> LeyLineOutcropCountryListWithEmpty = ["", .. LeyLineOutcropCountryList];
 
     [ObservableProperty]
     private List<string> _autoMusicLevelList = ["传说", "大师", "困难", "普通", "所有"];
@@ -208,6 +253,20 @@ public partial class TaskSettingsPageViewModel : ViewModel
     [ObservableProperty]
     private string _switchGridIconsAccuracyTestButtonText = "运行模型准确率测试";
 
+    /// <summary>数量 OCR 测试当前选择的分类或当前一页模式。</summary>
+    [ObservableProperty]
+    private InventoryCountComparisonTarget _inventoryCountComparisonTarget = InventoryCountComparisonTarget.CharacterDevelopmentItems;
+
+    /// <summary>数量 OCR 测试下拉框显示的四个目标选项。</summary>
+    public FrozenDictionary<Enum, string> InventoryCountComparisonTargetDict { get; } = Enum
+        .GetValues<InventoryCountComparisonTarget>()
+        .ToFrozenDictionary(
+            e => (Enum)e,
+            e => e.GetType()
+                .GetField(e.ToString())?
+                .GetCustomAttribute<DescriptionAttribute>()?
+                .Description ?? e.ToString());
+
     [ObservableProperty]
     private bool _switchAutoRedeemCodeEnabled;
 
@@ -226,9 +285,25 @@ public partial class TaskSettingsPageViewModel : ViewModel
 
         //_combatStrategyList = ["根据队伍自动选择", .. LoadCustomScript(Global.Absolute(@"User\AutoFight"))];
 
-        _domainNameList = ["", .. MapLazyAssets.Instance.DomainNameList];
+        _domainNameList = ["", AutoDomainTask.TrainingGuideOption, .. MapLazyAssets.Get().DomainNameList];
         _autoFightViewModel = new AutoFightViewModel(Config);
         _oneDragonFlowViewModel = new OneDragonFlowViewModel();
+        Config.AutoComboBuildConfig.PropertyChanged += OnAutoComboBuildConfigPropertyChanged;
+        UpdateAutoComboFishRelief();
+    }
+
+    private void OnAutoComboBuildConfigPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(AutoComboBuildConfig.Provider))
+        {
+            UpdateAutoComboFishRelief();
+        }
+    }
+
+    /// <summary>服务商切换后刷新可见性状态：发鱼站下服务地址与提示词类配置不再适用</summary>
+    private void UpdateAutoComboFishRelief()
+    {
+        IsAutoComboFishRelief = AutoComboLlmProvider.Normalize(Config.AutoComboBuildConfig.Provider) == AutoComboLlmProvider.FishRelief;
     }
 
     partial void OnScanDropsAfterRewardEnabledUiChanged(bool value)
@@ -260,6 +335,7 @@ public partial class TaskSettingsPageViewModel : ViewModel
             Owner = Application.Current.MainWindow,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
         };
+        WindowHelper.CenterOnVisibleOwner(messageBox);
 
         var result = await messageBox.ShowDialogAsync();
         var accepted = result == Wpf.Ui.Controls.MessageBoxResult.Primary;
@@ -325,10 +401,15 @@ public partial class TaskSettingsPageViewModel : ViewModel
         SwitchAutoGeniusInvokationEnabled = false;
         SwitchAutoWoodEnabled = false;
         SwitchAutoDomainEnabled = false;
+        SwitchAutoBossEnabled = false;
         SwitchAutoFightEnabled = false;
         SwitchAutoMusicGameEnabled = false;
         SwitchAutoAlbumEnabled = false;
         SwitchAutoCookEnabled = false;
+        SwitchAutoComboEnabled = false;
+        SwitchAutoComboRunButtonText = "测试运行";
+        _autoComboRunRunning = false;
+        _autoComboRunPaused = false;
         SwitchAutoFishingEnabled = false;
         SwitchAutoLeyLineOutcropEnabled = false;
         SwitchArtifactSalvageEnabled = false;
@@ -417,9 +498,16 @@ public partial class TaskSettingsPageViewModel : ViewModel
         var param = new AutoFightParam(path, Config.AutoFightConfig);
 
         SwitchAutoFightEnabled = true;
-        await new TaskRunner()
-            .RunSoloTaskAsync(new AutoFightTask(param));
-        SwitchAutoFightEnabled = false;
+        try
+        {
+            var factory = CombatTaskFactoryProvider.GetFactory(path);
+            await new TaskRunner()
+                .RunSoloTaskAsync(factory.CreateTask(param));
+        }
+        finally
+        {
+            SwitchAutoFightEnabled = false;
+        }
     }
 
     [RelayCommand]
@@ -437,9 +525,11 @@ public partial class TaskSettingsPageViewModel : ViewModel
         }
 
         SwitchAutoDomainEnabled = true;
-        await new TaskRunner()
-            .RunSoloTaskAsync(new AutoDomainTask(new AutoDomainParam(AutoDomainRoundNum, path)));
-        SwitchAutoDomainEnabled = false;
+        try
+        {
+            await new TaskRunner().RunSoloTaskAsync(new AutoDomainTask(new AutoDomainParam(AutoDomainRoundNum, path)));
+        }
+        finally { SwitchAutoDomainEnabled = false; }
     }
 
     public bool GetFightStrategy(out string path)
@@ -456,10 +546,19 @@ public partial class TaskSettingsPageViewModel : ViewModel
             return true;
         }
 
-        path = Global.Absolute(@"User\AutoFight\" + strategyName + ".txt");
         if ("根据队伍自动选择".Equals(strategyName))
         {
             path = Global.Absolute(@"User\AutoFight\");
+        }
+        else if (AutoFightParam.ComboStrategyName.Equals(strategyName))
+        {
+            // 固定策略：不对应策略文件，跳过存在性检查，由 ComboCombatTaskFactory 路由
+            path = strategyName;
+            return false;
+        }
+        else
+        {
+            (path, _) = AutoFightParam.ResolveStrategyPath(strategyName);
         }
 
         if (!File.Exists(path) && !Directory.Exists(path))
@@ -469,6 +568,22 @@ public partial class TaskSettingsPageViewModel : ViewModel
         }
 
         return false;
+    }
+
+    [RelayCommand]
+    private async Task OnSwitchAutoBoss()
+    {
+        if (GetFightStrategy(Config.AutoBossConfig.StrategyName, out var path))
+        {
+            return;
+        }
+
+        SwitchAutoBossEnabled = true;
+        AutoBossParam param = new AutoBossParam(path);
+        param.SetAutoBossConfig(Config.AutoBossConfig);
+        await new TaskRunner()
+            .RunSoloTaskAsync(new AutoBossTask(param));
+        SwitchAutoBossEnabled = false;
     }
 
     [RelayCommand]
@@ -613,6 +728,114 @@ public partial class TaskSettingsPageViewModel : ViewModel
         await new TaskRunner()
             .RunSoloTaskAsync(new AutoCookTask());
         SwitchAutoCookEnabled = false;
+    }
+
+    [RelayCommand]
+    private void OnAddAvatarDescriptionOverride()
+    {
+        Config.AutoComboBuildConfig.AvatarDescriptionOverrides.Add(new AvatarProfile("", "", []));
+    }
+
+    [RelayCommand]
+    private void OnRemoveAvatarDescriptionOverride(AvatarProfile item)
+    {
+        Config.AutoComboBuildConfig.AvatarDescriptionOverrides.Remove(item);
+    }
+
+    [RelayCommand]
+    private async Task OnSwitchAutoCombo()
+    {
+        SwitchAutoComboEnabled = true;
+        await new TaskRunner()
+            .RunSoloTaskAsync(new AutoComboBuildTask());
+        SwitchAutoComboEnabled = false;
+    }
+
+    [RelayCommand]
+    private async Task OnSwitchAutoComboRun()
+    {
+        if (_autoComboRunRunning)
+        {
+            // 暂停：取消 Tick 循环，行为树节点状态保留，下次点击继续
+            _autoComboRunRunning = false;
+            _autoComboRunPaused = true;
+            SwitchAutoComboRunButtonText = "继续";
+            CancellationContext.Instance.Cancel();
+            return;
+        }
+
+        // 预检查：未建树时提示用户且不启动任务
+        if (AutoComboRuntime.Session == null)
+        {
+            UIDispatcherHelper.Invoke(() => { Toast.Warning("尚未构建行为树，请先运行一次自动连招任务完成建树"); });
+            return;
+        }
+
+        _autoComboRunRunning = true;
+        _autoComboRunPaused = false;
+        SwitchAutoComboRunButtonText = "暂停";
+        try
+        {
+            // 消费最近一次建树任务暂存的会话；独立运行需显式开启自带战斗结束检测（AutoFightParam 默认关闭）
+            var session = AutoComboRuntime.Session!;
+            await new TaskRunner()
+                .RunSoloTaskAsync(new AutoComboRunTask(new AutoFightParam { FightFinishDetectEnabled = true }, session));
+        }
+        finally
+        {
+            _autoComboRunRunning = false;
+            if (!_autoComboRunPaused)
+            {
+                SwitchAutoComboRunButtonText = "测试运行";
+            }
+        }
+    }
+
+    /// <summary>拉取期间禁用按钮，避免重复请求。</summary>
+    private bool CanFetchAutoComboModelList() => !FetchingAutoComboModelList;
+
+    /// <summary>
+    /// 拉取当前服务商的模型列表填充下拉。除候选列表外，命中时只把服务地址回写为规范形式，其余配置不动。
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanFetchAutoComboModelList))]
+    private async Task OnFetchAutoComboModelList()
+    {
+        FetchingAutoComboModelList = true;
+        var config = Config.AutoComboBuildConfig;
+        try
+        {
+            var (models, correctedEndpoint) = await AutoComboModelListFetcher.FetchAsync(config.Provider, config.PlanningLlmEndpoint, config.ApiKey, CancellationToken.None);
+
+            // 失败时不清空既有候选列表与用户已选模型；只有成功才替换
+            AutoComboModelNameList = new ObservableCollection<string>(models);
+
+            // 命中后把服务地址回写为规范形式（去掉 /models）：用户填纯域名或带 /v1 时都能被纠正
+            if (!string.IsNullOrWhiteSpace(correctedEndpoint) && config.PlanningLlmEndpoint != correctedEndpoint)
+            {
+                config.PlanningLlmEndpoint = correctedEndpoint;
+            }
+
+            // 尚未选择模型时用列表首项补位，避免空模型名直接建树失败；已有选择保持不动（拉取只提供候选项，不覆盖用户选择）
+            var autoSelected = string.IsNullOrWhiteSpace(config.ModelName);
+            if (autoSelected)
+            {
+                config.ModelName = models[0];
+            }
+
+            UIDispatcherHelper.Invoke(() => Toast.Success(autoSelected
+                ? $"已拉取 {models.Count} 个模型，已自动选择 {models[0]}"
+                : $"已拉取 {models.Count} 个模型，可在“LLM模型名”下拉选择"));
+        }
+        catch (Exception e)
+        {
+            // 失败详情写日志：Toast 是一次性的，不能作为排查依据
+            _logger.LogError(e, "拉取自动连招模型列表失败（服务商：{Provider}）", config.Provider);
+            UIDispatcherHelper.Invoke(() => Toast.Error($"拉取模型列表失败：{e.Message}"));
+        }
+        finally
+        {
+            FetchingAutoComboModelList = false;
+        }
     }
 
     [RelayCommand]
@@ -772,6 +995,34 @@ public partial class TaskSettingsPageViewModel : ViewModel
         {
             SwitchGetGridIconsEnabled = false;
         }
+    }
+
+    /// <summary>启动当前选择目标的数量 OCR 对比任务。</summary>
+    [RelayCommand]
+    private async Task OnRunInventoryCountComparison()
+    {
+        try
+        {
+            SwitchGetGridIconsEnabled = true;
+            await new TaskRunner().RunSoloTaskAsync(new InventoryCountComparisonTask(InventoryCountComparisonTarget));
+        }
+        finally
+        {
+            SwitchGetGridIconsEnabled = false;
+        }
+    }
+
+    /// <summary>创建并打开数量 OCR 对比结果根目录。</summary>
+    [RelayCommand]
+    private void OnGoToInventoryCountComparisonFolder()
+    {
+        var path = Global.Absolute(@"log\InventoryCountComparison\");
+        if (!Directory.Exists(path))
+        {
+            Directory.CreateDirectory(path);
+        }
+
+        Process.Start("explorer.exe", path);
     }
 
     [RelayCommand]

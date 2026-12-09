@@ -1,20 +1,28 @@
-﻿using BetterGenshinImpact.Core.Config;
+using BetterGenshinImpact.Core.Config;
+using BetterGenshinImpact.Core.Mask;
 using BetterGenshinImpact.Core.Monitor;
 using BetterGenshinImpact.Core.Recognition.ONNX;
 using BetterGenshinImpact.Core.Script;
 using BetterGenshinImpact.GameTask;
 using BetterGenshinImpact.GameTask.AutoFishing;
+using BetterGenshinImpact.GameTask.Runtime;
+using BetterGenshinImpact.GameTask.Runtime.Win32;
 using BetterGenshinImpact.Genshin.Paths;
 using BetterGenshinImpact.Helpers;
 using BetterGenshinImpact.Helpers.Extensions;
 using BetterGenshinImpact.Helpers.Ui;
 using BetterGenshinImpact.Model;
+using BetterGenshinImpact.Service;
+using BetterGenshinImpact.Service.ChildSession;
+using BetterGenshinImpact.Service.Instance;
 using BetterGenshinImpact.Service.Interface;
 using BetterGenshinImpact.View;
+using BetterGenshinImpact.View.Controls.Markdown;
 using BetterGenshinImpact.View.Controls.Webview;
 using BetterGenshinImpact.View.Pages.View;
 using BetterGenshinImpact.View.Windows;
 using BetterGenshinImpact.ViewModel.Pages.View;
+using BetterGenshinImpact.ViewModel.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
@@ -24,6 +32,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Win32;
 using System;
 using System.Collections.Frozen;
+using System.Collections.ObjectModel;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -32,6 +41,7 @@ using System.Linq;
 using System.Net;
 using System.Reflection;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -44,13 +54,34 @@ using Wpf.Ui.Violeta.Controls;
 
 namespace BetterGenshinImpact.ViewModel.Pages;
 
-public partial class HomePageViewModel : ViewModel
+public partial class HomePageViewModel : ViewModel, IDisposable
 {
+    private bool _disposed;
     [ObservableProperty] private IEnumerable<EnumItem<CaptureModes>> _modeNames = EnumExtensions.ToEnumItems<CaptureModes>();
 
     [ObservableProperty] private string? _selectedMode = CaptureModes.BitBlt.ToString();
 
-    [ObservableProperty] private bool _taskDispatcherEnabled = false;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(IsTriggerButtonChecked))]
+    private bool _taskDispatcherEnabled = false;
+
+    /// <summary>
+    /// 正在获取运行环境（找窗、关联启动游戏）
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsTriggerButtonChecked))]
+    private bool _isRuntimeStarting;
+
+    /// <summary>
+    /// 启动按钮显示为"停止"：运行中，或正在启动（此时点击提交停止请求，本次启动结束后不再绑定）
+    /// </summary>
+    public bool IsTriggerButtonChecked => TaskDispatcherEnabled || IsRuntimeStarting;
+
+    /// <summary>
+    /// 「云原神网页版」卡片只在 Debug 构建且已附加调试器的 Primary 显示
+    /// </summary>
+    public bool IsCloudWebEntryVisible => RuntimeHelper.IsDebug
+                                         && RuntimeHelper.IsDebuggerAttached
+                                         && InstanceBootstrap.Current.Context.IsRoot;
 
     [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(StartTriggerCommand))]
     private bool _startButtonEnabled = true;
@@ -60,27 +91,67 @@ public partial class HomePageViewModel : ViewModel
 
     public AllConfig Config { get; set; }
 
-    private MaskWindow? _maskWindow;
+    public bool IsChildSessionEntryVisible => InstanceBootstrap.Current.Context.IsRoot;
+
+    private readonly IMaskWindowHost _maskWindowHost;
+    private readonly CustomHtmlMaskService _customHtmlMaskService;
     private readonly ILogger<HomePageViewModel> _logger = App.GetLogger<HomePageViewModel>();
 
-    private readonly TaskTriggerDispatcher _taskDispatcher;
+    private readonly GameRuntimeService _gameRuntimeService;
+    private readonly Win32RuntimeProvider _win32RuntimeProvider;
     private readonly MouseKeyMonitor _mouseKeyMonitor = new();
+    private readonly IBannerImageService _bannerImageService;
+    private CancellationTokenSource? _bannerDownloadCancellationTokenSource;
 
-    // 记录上次使用原神的句柄
-    private IntPtr _hWnd;
+    [ObservableProperty] private InferenceDeviceType[] _inferenceDeviceTypes = InferenceDeviceTypeExtensions.Selectable.ToArray();
 
-    [ObservableProperty] private InferenceDeviceType[] _inferenceDeviceTypes = Enum.GetValues<InferenceDeviceType>();
 
     [ObservableProperty] private ImageSource _bannerImageSource;
 
     private const string DefaultBannerImagePath = "pack://application:,,,/Resources/Images/banner.jpg";
     private readonly string _customBannerImagePath = Global.Absolute("User/Images/custom_banner.jpg");
+    [ObservableProperty]
+    private bool _isCustomNetworkBanner = false;
+    private readonly ChildSessionService _childSessionService;
+    private readonly WebViewInstanceStore _webViewInstanceStore;
+    private readonly WebViewInstanceLauncher _webViewInstanceLauncher;
+    private readonly InferenceRuntimeService _inferenceRuntime;
+    private readonly HardwareAccelerationViewModelFactory _hardwareAccelerationFactory;
 
-    public HomePageViewModel(IConfigService configService, TaskTriggerDispatcher taskTriggerDispatcher)
+    public HomePageViewModel(
+        IConfigService configService,
+        GameRuntimeService gameRuntimeService,
+        Win32RuntimeProvider win32RuntimeProvider,
+        ChildSessionService childSessionService,
+        IBannerImageService bannerImageService,
+        WebViewInstanceStore webViewInstanceStore,
+        WebViewInstanceLauncher webViewInstanceLauncher,
+        IMaskWindowHost maskWindowHost,
+        CustomHtmlMaskService customHtmlMaskService,
+        InferenceRuntimeService inferenceRuntime,
+        HardwareAccelerationViewModelFactory hardwareAccelerationFactory)
     {
-        _taskDispatcher = taskTriggerDispatcher;
+        _inferenceRuntime = inferenceRuntime;
+        _hardwareAccelerationFactory = hardwareAccelerationFactory;
+        _gameRuntimeService = gameRuntimeService;
+        _win32RuntimeProvider = win32RuntimeProvider;
+        _maskWindowHost = maskWindowHost;
+        _customHtmlMaskService = customHtmlMaskService;
+        _gameRuntimeService.Started += OnRuntimeStarted;
+        _gameRuntimeService.Stopped += OnRuntimeStopped;
+        _gameRuntimeService.StartingChanged += OnRuntimeStartingChanged;
+        _webViewInstanceStore = webViewInstanceStore;
+        _webViewInstanceLauncher = webViewInstanceLauncher;
+        _childSessionService = childSessionService;
+        _bannerImageService = bannerImageService;
         Config = configService.Get();
-        ReadGameInstallPath();
+        // 本地原神的安装目录与网页版无关，网页版实例不去读注册表，也不写共享配置
+        if (!InstanceBootstrap.Current.Context.IsWebView)
+        {
+            ReadGameInstallPath();
+        }
+
+        _inferenceRuntime.SettingsChanged += OnInferenceSettingsChanged;
         InitializeBannerImage();
 
 
@@ -88,13 +159,17 @@ public partial class HomePageViewModel : ViewModel
         // https://github.com/babalae/better-genshin-impact/issues/394
         if (!OsVersionHelper.IsWindows10_1903_OrGreater)
         {
-            // 删除 _modeNames 中的 CaptureModes.WindowsGraphicsCapture
-            _modeNames = _modeNames.Where(x => x.EnumName != CaptureModes.WindowsGraphicsCapture.ToString()).ToList();
+            // 删除 _modeNames 中的 CaptureModes.WindowsGraphicsCapture / WindowsGraphicsCaptureV2
+            // （V2 帧池用 CreateFreeThreaded，同样要求 1903+）
+            _modeNames = _modeNames
+                .Where(x => x.EnumName != CaptureModes.WindowsGraphicsCapture.ToString()
+                         && x.EnumName != CaptureModes.WindowsGraphicsCaptureV2.ToString())
+                .ToList();
 
             // DirectML 是在 Windows 10 版本 1903 和 Windows SDK 的相应版本中引入的。
             // https://learn.microsoft.com/zh-cn/windows/ai/directml/dml
             _inferenceDeviceTypes = _inferenceDeviceTypes
-                .Where(x => x != InferenceDeviceType.GpuDirectMl)
+                .Where(x => x != InferenceDeviceType.DirectML)
                 .ToArray();
         }
 
@@ -106,9 +181,10 @@ public partial class HomePageViewModel : ViewModel
             }
             else if (msg.PropertyName == "SwitchTriggerStatus")
             {
-                if (_taskDispatcherEnabled)
+                // 启动中也按"停止"处理：本次启动结束后不再绑定
+                if (IsTriggerButtonChecked)
                 {
-                    OnStopTrigger();
+                    _ = OnStopTrigger();
                 }
                 else
                 {
@@ -121,9 +197,21 @@ public partial class HomePageViewModel : ViewModel
     private bool _autoRun = true;
 
     [RelayCommand]
+    private void OpenChildSessionWindow()
+    {
+        _childSessionService.ShowWindow();
+    }
+
+    [RelayCommand]
     private void OnLoaded()
     {
         // OnTest();
+
+        // 每次进入首页都刷新网页版实例的运行状态
+        if (IsCloudWebEntryVisible)
+        {
+            RefreshCloudWebInstances();
+        }
 
         // 组件首次加载时运行一次。
         if (!_autoRun)
@@ -135,17 +223,45 @@ public partial class HomePageViewModel : ViewModel
 
         // 只对纯 "start" 参数自动启动截图器
         // startOneDragon、--startGroups 等由各自流程中的 StartGameTask 处理
-        if (CommandLineOptions.Instance.Action == CommandLineAction.Start)
+        HandleActivation(CommandLineOptions.Instance);
+    }
+
+    public void HandleActivation(CommandLineOptions commandLineOptions)
+    {
+        // 网页版实例没有主界面，启动后总是打开宿主窗口并等待绑定（见 ApplicationHostService.HandleWebViewActivation）
+        if (commandLineOptions.Action == CommandLineAction.Start || InstanceBootstrap.Current.Context.IsWebView)
         {
             _ = OnStartTriggerAsync();
         }
+
+        // TODO: 多实例独立任务选择面板入口预留。
+        // 后续在此判断可用子实例，并由选择面板决定 task.* 请求的目标实例。
     }
 
     private void OnClosed()
     {
-        OnStopTrigger();
+        CancelBannerDownload();
+        _ = OnStopTrigger();
         // 等待任务结束
-        _maskWindow?.Close();
+        _maskWindowHost.Close();
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        _inferenceRuntime.SettingsChanged -= OnInferenceSettingsChanged;
+        OnClosed();
+        _gameRuntimeService.Started -= OnRuntimeStarted;
+        _gameRuntimeService.Stopped -= OnRuntimeStopped;
+        _gameRuntimeService.StartingChanged -= OnRuntimeStartingChanged;
+        WeakReferenceMessenger.Default.UnregisterAll(this);
+        _mouseKeyMonitor.Dispose();
+        GC.SuppressFinalize(this);
     }
 
     [RelayCommand]
@@ -155,7 +271,7 @@ public partial class HomePageViewModel : ViewModel
         if (TaskDispatcherEnabled)
         {
             _logger.LogInformation("► 切换捕获模式至[{Mode}]，截图器自动重启...", Config.CaptureMode);
-            OnStopTrigger();
+            await OnStopTrigger();
             await OnStartTriggerAsync();
         }
     }
@@ -193,8 +309,11 @@ public partial class HomePageViewModel : ViewModel
         {
             if (hWnd != IntPtr.Zero)
             {
-                _hWnd = hWnd;
-                Start(hWnd);
+                // 已在运行时与改造前一致：不做任何事
+                if (!_gameRuntimeService.IsRunning)
+                {
+                    _gameRuntimeService.Start(_win32RuntimeProvider.AttachTo(hWnd));
+                }
             }
             else
             {
@@ -214,124 +333,191 @@ public partial class HomePageViewModel : ViewModel
 
     private bool CanStartTrigger() => StartButtonEnabled;
 
+    /// <summary>
+    /// 启动截图器。找窗、关联启动、HDR 处理都由运行环境的 Provider 完成
+    /// </summary>
     [RelayCommand(CanExecute = nameof(CanStartTrigger))]
     public async Task OnStartTriggerAsync()
     {
-        var hWnd = SystemControl.FindGenshinImpactHandle();
-        if (hWnd == IntPtr.Zero)
-        {
-            if (Config.GenshinStartConfig.LinkedStartEnabled)
-            {
-                if (string.IsNullOrEmpty(Config.GenshinStartConfig.InstallPath))
-                {
-                    await ThemedMessageBox.ErrorAsync("没有找到原神的安装路径");
-                    return;
-                }
-
-                hWnd = await SystemControl.StartFromLocalAsync(Config.GenshinStartConfig.InstallPath);
-                if (hWnd != IntPtr.Zero)
-                {
-                    TaskContext.Instance().LinkedStartGenshinTime = DateTime.Now; // 标识关联启动原神的时间
-                }
-                else
-                {
-                    return;
-                }
-            }
-
-            if (hWnd == IntPtr.Zero)
-            {
-                await ThemedMessageBox.ErrorAsync("未找到原神窗口，请先启动原神！");
-                return;
-            }
-        }
-
-        Start(hWnd);
-    }
-
-    private void Start(IntPtr hWnd)
-    {
-        Debug.WriteLine($"原神启动句柄{hWnd}");
-        lock (this)
-        {
-            if (Config.TriggerInterval <= 0)
-            {
-                ThemedMessageBox.Error("触发器触发频率必须大于0");
-                return;
-            }
-
-            if (!TaskDispatcherEnabled)
-            {
-                _hWnd = hWnd;
-                _taskDispatcher.Start(hWnd, GetCaptureMode(), Config.TriggerInterval);
-                _taskDispatcher.UiTaskStopTickEvent -= OnUiTaskStopTick;
-                _taskDispatcher.UiTaskStartTickEvent -= OnUiTaskStartTick;
-                _taskDispatcher.UiTaskStopTickEvent += OnUiTaskStopTick;
-                _taskDispatcher.UiTaskStartTickEvent += OnUiTaskStartTick;
-                _maskWindow ??= new MaskWindow();
-                _maskWindow.Show();
-                MaskWindow.Instance().RefreshPosition();
-                _mouseKeyMonitor.Subscribe(hWnd);
-                TaskDispatcherEnabled = true;
-            }
-        }
-    }
-
-    private CaptureModes GetCaptureMode()
-    {
-        try
-        {
-            return Config.CaptureMode.ToCaptureMode();
-        }
-        catch (Exception e)
-        {
-            TaskContext.Instance().Config.CaptureMode = CaptureModes.BitBlt.ToString();
-            return CaptureModes.BitBlt;
-        }
+        await _gameRuntimeService.StartAsync();
     }
 
     private bool CanStopTrigger() => StopButtonEnabled;
 
     [RelayCommand(CanExecute = nameof(CanStopTrigger))]
-    private void OnStopTrigger()
+    private async Task OnStopTrigger()
     {
-        Stop();
+        await _gameRuntimeService.StopAsync();
     }
 
-    private void Stop()
+    /// <summary>
+    /// 运行环境绑定完成（UI 线程）：显示遮罩；仅 Win32 实例订阅键鼠监听
+    /// </summary>
+    private void OnRuntimeStarted(object? sender, EventArgs e)
     {
-        lock (this)
+        var handle = _gameRuntimeService.Current!.Window.Handle;
+        _maskWindowHost.Attach(handle);
+        _customHtmlMaskService.ShowIfEnabled();
+        if (_gameRuntimeService.Kind != GameRuntimeKind.WebPage)
         {
-            if (TaskDispatcherEnabled)
-            {
-                CancellationContext.Instance.Cancel(); // 取消独立任务的运行
-                _taskDispatcher.Stop();
-                if (_maskWindow != null && _maskWindow.IsExist())
-                {
-                    _maskWindow?.Hide();
-                }
-                else
-                {
-                    _maskWindow?.Close();
-                    _maskWindow = null;
-                }
+            _mouseKeyMonitor.Subscribe(handle);
+        }
+        TaskDispatcherEnabled = true;
+        PrintSystemInfo();
+    }
 
-                TaskDispatcherEnabled = false;
-                _mouseKeyMonitor.Unsubscribe();
-                TaskContext.Instance().IsInitialized = false;
-            }
+    /// <summary>
+    /// 截图器启动后输出运行环境信息，并检查常见的识别干扰项
+    /// </summary>
+    private void PrintSystemInfo()
+    {
+        _logger.LogInformation("更好的原神 {Version}", Global.Version);
+        var systemInfo = TaskContext.Instance().SystemInfo;
+        var width = systemInfo.GameScreenSize.Width;
+        var height = systemInfo.GameScreenSize.Height;
+        var dpiScale = TaskContext.Instance().DpiScale;
+        _logger.LogInformation("遮罩窗口已启动，游戏大小{Width}x{Height}，素材缩放{Scale}，DPI缩放{Dpi}",
+            width, height, systemInfo.AssetScale.ToString("F"), dpiScale);
+
+        if (width * 9 != height * 16)
+        {
+            _logger.LogError("当前游戏分辨率不是16:9，一条龙、配队识别、地图传送、地图追踪等所有独立任务与全自动任务相关功能，都将会无法正常使用！");
+        }
+
+        // MSIAfterburner.exe 在左上角会导致识别失败
+        if (Process.GetProcessesByName("MSIAfterburner").Length > 0)
+        {
+            _logger.LogWarning("检测到 MSI Afterburner 正在运行，如果信息位于特定UI上遮盖图像识别要素可能导致识别失败，请关闭MSI Afterburner 或者调整信息位置后重试！");
+        }
+
+        // 读取游戏注册表配置。网页版的游戏设置保存在云端，本机注册表里的是本地原神的设置，检查结果会误导用户
+        if (_gameRuntimeService.Kind != GameRuntimeKind.WebPage)
+        {
+            Genshin.Settings2.GameSettingsChecker.LoadGameSettingsAndCheck();
         }
     }
 
-    private void OnUiTaskStopTick(object? sender, EventArgs e)
+    /// <summary>
+    /// 运行环境解绑完成（UI 线程）：隐藏遮罩、取消键鼠监听
+    /// </summary>
+    private void OnRuntimeStopped(object? sender, EventArgs e)
     {
-        UIDispatcherHelper.Invoke(Stop);
+        _maskWindowHost.Detach();
+
+        TaskDispatcherEnabled = false;
+        _mouseKeyMonitor.Unsubscribe();
     }
 
-    private void OnUiTaskStartTick(object? sender, EventArgs e)
+    private void OnRuntimeStartingChanged(object? sender, EventArgs e)
     {
-        UIDispatcherHelper.Invoke(() => Start(_hWnd));
+        IsRuntimeStarting = _gameRuntimeService.IsStarting;
     }
+
+    #region 云原神网页版实例（Primary 首页）
+
+    [ObservableProperty]
+    private ObservableCollection<CloudWebInstanceItem> _cloudWebInstances = [];
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(LaunchCloudWebInstanceCommand))]
+    [NotifyCanExecuteChangedFor(nameof(DeleteCloudWebInstanceCommand))]
+    private CloudWebInstanceItem? _selectedCloudWebInstance;
+
+    /// <summary>
+    /// 重新读取实例列表与运行状态，尽量保持当前选中项
+    /// </summary>
+    [RelayCommand]
+    private void RefreshCloudWebInstances()
+    {
+        var selectedName = SelectedCloudWebInstance?.Name;
+        var items = _webViewInstanceStore.List()
+            .Select(name => new CloudWebInstanceItem(name, WebViewInstanceStore.IsRunning(name)))
+            .ToList();
+        CloudWebInstances = new ObservableCollection<CloudWebInstanceItem>(items);
+        SelectedCloudWebInstance = items.FirstOrDefault(i => string.Equals(i.Name, selectedName, StringComparison.OrdinalIgnoreCase))
+                                   ?? items.FirstOrDefault();
+    }
+
+    [RelayCommand]
+    private void CreateCloudWebInstance()
+    {
+        var name = PromptDialog.Prompt(
+            $"实例名用于区分不同账号，同时作为该实例 WebView 数据（登录态等）的目录名。\n最多 {WebViewInstanceStore.MaxNameLength} 个字符，不能包含 \\ / : * ? \" < > |",
+            "新建云原神网页版实例");
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return;
+        }
+
+        try
+        {
+            var created = _webViewInstanceStore.Create(name);
+            RefreshCloudWebInstances();
+            SelectedCloudWebInstance = CloudWebInstances.FirstOrDefault(i => i.Name == created);
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException)
+        {
+            ThemedMessageBox.Warning(ex.Message, "新建实例失败");
+        }
+    }
+
+    private bool CanOperateCloudWebInstance() => SelectedCloudWebInstance is { IsRunning: false };
+
+    [RelayCommand(CanExecute = nameof(CanOperateCloudWebInstance))]
+    private async Task LaunchCloudWebInstanceAsync()
+    {
+        var item = SelectedCloudWebInstance;
+        if (item == null)
+        {
+            return;
+        }
+
+        try
+        {
+            _webViewInstanceLauncher.Launch(item.Name);
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or Win32Exception)
+        {
+            ThemedMessageBox.Warning(ex.Message, "启动实例失败");
+            RefreshCloudWebInstances();
+            return;
+        }
+
+        // 新进程获取实例名互斥体需要一点时间，稍后再刷新运行状态
+        await Task.Delay(3000);
+        RefreshCloudWebInstances();
+    }
+
+    [RelayCommand(CanExecute = nameof(CanOperateCloudWebInstance))]
+    private async Task DeleteCloudWebInstanceAsync()
+    {
+        var item = SelectedCloudWebInstance;
+        if (item == null)
+        {
+            return;
+        }
+
+        var result = await ThemedMessageBox.QuestionAsync(
+            $"确定删除实例「{item.Name}」吗？\n该实例的登录态等 WebView 数据会一并删除，且无法恢复。",
+            "删除云原神网页版实例");
+        if (result != System.Windows.MessageBoxResult.Yes)
+        {
+            return;
+        }
+
+        try
+        {
+            _webViewInstanceStore.Delete(item.Name);
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            ThemedMessageBox.Warning(ex.Message, "删除实例失败");
+        }
+
+        RefreshCloudWebInstances();
+    }
+
+    #endregion
 
     [RelayCommand]
     public void OnGoToWikiUrl()
@@ -377,26 +563,24 @@ public partial class HomePageViewModel : ViewModel
     }
 
     [RelayCommand]
-    public async Task SelectInstallPathAsync()
+    public void SelectInstallPath()
     {
-        await Task.Run(() =>
+        var dialog = new OpenFileDialog
         {
-            // 弹出选择文件夹对话框
-            var dialog = new Ookii.Dialogs.Wpf.VistaOpenFileDialog
-            {
-                Filter = "原神|YuanShen.exe;GenshinImpact.exe|可执行文件|*.exe|所有文件|*.*"
-            };
-            if (dialog.ShowDialog() == true)
-            {
-                var path = dialog.FileName;
-                if (string.IsNullOrEmpty(path))
-                {
-                    return;
-                }
+            Filter = "原神|YuanShen.exe;GenshinImpact.exe|可执行文件|*.exe|所有文件|*.*"
+        };
+        if (dialog.ShowDialog() != true)
+        {
+            return;
+        }
 
-                Config.GenshinStartConfig.InstallPath = path;
-            }
-        });
+        var path = dialog.FileName;
+        if (string.IsNullOrEmpty(path))
+        {
+            return;
+        }
+
+        Config.GenshinStartConfig.InstallPath = path;
     }
 
     private void ReadGameInstallPath()
@@ -448,23 +632,15 @@ public partial class HomePageViewModel : ViewModel
     [RelayCommand]
     private void OnOpenGameCommandLineDocument()
     {
-        string md = File.ReadAllText(Global.Absolute(@"Assets\Strings\gicli.md"), Encoding.UTF8);
-
-        var flowDoc = MarkdownToFlowDocumentConverter.ConvertToFlowDocument(md);
-
-        // 创建 RichTextBox 来显示内容
-        var richTextBox = new System.Windows.Controls.RichTextBox
+        // 创建 MarkdownView 来显示内容
+        var markdownView = new MarkdownView
         {
-            IsReadOnly = true,
-            IsDocumentEnabled = true,
-            BorderThickness = new Thickness(0),
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-            Document = flowDoc,
+            FilePath = Global.Absolute(@"Assets\Strings\gicli.md"),
             Background = Brushes.Transparent,
             VerticalAlignment = VerticalAlignment.Stretch,
             HorizontalAlignment = HorizontalAlignment.Stretch,
-            Margin = new Thickness(12, 0, 12, 12)
+            Margin = new Thickness(12, 0, 12, 12),
+            LinkNavigationMode = MarkdownLinkNavigationMode.SystemDefault
         };
 
         // 创建两行的 Grid 容器
@@ -473,7 +649,7 @@ public partial class HomePageViewModel : ViewModel
         grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }); // 内容行
 
         // 创建 TitleBar
-        var titleBar = new TitleBar
+        var titleBar = new Wpf.Ui.Controls.TitleBar
         {
             Title = "启动参数说明",
             Icon = new ImageIcon
@@ -484,9 +660,9 @@ public partial class HomePageViewModel : ViewModel
         System.Windows.Controls.Grid.SetRow(titleBar, 0);
         grid.Children.Add(titleBar);
 
-        // 将 RichTextBox 添加到第二行
-        System.Windows.Controls.Grid.SetRow(richTextBox, 1);
-        grid.Children.Add(richTextBox);
+        // 将 MarkdownView 添加到第二行
+        System.Windows.Controls.Grid.SetRow(markdownView, 1);
+        grid.Children.Add(markdownView);
 
         // 创建 FluentWindow 来显示内容
         var dialogWindow = new FluentWindow
@@ -507,28 +683,76 @@ public partial class HomePageViewModel : ViewModel
     [RelayCommand]
     public void OnOpenHardwareAccelerationSettings()
     {
+        var viewModel = _hardwareAccelerationFactory.Create();
         var dialogWindow = new FluentWindow
         {
-            Title = "硬件加速设置",
-            Content = new HardwareAccelerationView(new HardwareAccelerationViewModel()),
-            Width = 800,
-            Height = 600,
-            MinWidth = 800,
-            MaxWidth = 800,
-            MinHeight = 600,
+            Title = "推理引擎设置",
+            Content = new HardwareAccelerationView(viewModel),
+            // 引擎卡片一行两张（卡片 300 + 间距 12），额外留出一些横向空间，避免卡片内容显得拥挤。
+            Width = 1000,
+            Height = 800,
+            MinWidth = 760,
+            MinHeight = 650,
             Owner = Application.Current.MainWindow,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             ExtendsContentIntoTitleBar = true,
             WindowBackdropType = WindowBackdropType.Auto,
         };
         dialogWindow.SourceInitialized += (s, e) => WindowHelper.TryApplySystemBackdrop(dialogWindow);
+        var closing = false;
+        dialogWindow.Closing += async (_, args) =>
+        {
+            if (!viewModel.IsBusy) return;
+            args.Cancel = true;
+            if (closing) return;
+            closing = true;
+            await viewModel.StopAsync();
+            dialogWindow.Close();
+        };
+        dialogWindow.Closed += (_, _) => viewModel.Dispose();
         var result = dialogWindow.ShowDialog();
     }
+
+    public string InferenceRuntimeStatusText
+    {
+        get
+        {
+            var text = _inferenceRuntime.IsReady ? _inferenceRuntime.Current.Description : "推理初始化中";
+            return _inferenceRuntime.HasPendingRestart
+                ? text + "（设置已保存，待重启验证）" : text;
+        }
+    }
+
+    private void OnInferenceSettingsChanged(object? sender, EventArgs e)
+        => UIDispatcherHelper.BeginInvoke(() =>
+        {
+            if (!_disposed) OnPropertyChanged(nameof(InferenceRuntimeStatusText));
+        });
 
     #region 背景图片管理
 
     private void InitializeBannerImage()
     {
+        LoadFallbackBannerImage();
+        try
+        {
+            // 检查url文件
+            var url = _bannerImageService.ReadConfiguredUrl();
+            // 判断是否有内容
+            if (!string.IsNullOrEmpty(url))
+            {
+                _ = DownloadAndApplyBannerImageAsync(url, true);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "初始化背景图片失败，使用现有背景图片");
+        }
+    }
+
+    private void LoadFallbackBannerImage()
+    {
+        IsCustomNetworkBanner = false;
         try
         {
             // 检查是否存在自定义图片
@@ -554,6 +778,68 @@ public partial class HomePageViewModel : ViewModel
             _logger.LogError(ex, "初始化背景图片失败，使用默认图片");
             BannerImageSource = new BitmapImage(new Uri(DefaultBannerImagePath, UriKind.Absolute));
         }
+    }
+
+    private async Task DownloadAndApplyBannerImageAsync(string url, bool showErrorToast)
+    {
+        CancelBannerDownload();
+        var cancellationTokenSource = new CancellationTokenSource();
+        _bannerDownloadCancellationTokenSource = cancellationTokenSource;
+
+        try
+        {
+            if (!await _bannerImageService.DownloadAndSaveAsync(url, cancellationTokenSource.Token))
+            {
+                return;
+            }
+
+            cancellationTokenSource.Token.ThrowIfCancellationRequested();
+            RefreshBannerImage();
+        }
+        catch (OperationCanceledException) when (cancellationTokenSource.IsCancellationRequested)
+        {
+            // 新操作替代旧下载或恢复默认图片时无需提示。
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "下载自定义背景图片url失败，使用现有背景图片");
+            if (showErrorToast)
+            {
+                Toast.Error($"下载自定义背景图片url失败：{ex.Message}");
+            }
+
+            LoadFallbackBannerImage();
+        }
+        finally
+        {
+            if (ReferenceEquals(_bannerDownloadCancellationTokenSource, cancellationTokenSource))
+            {
+                _bannerDownloadCancellationTokenSource = null;
+            }
+
+            cancellationTokenSource.Dispose();
+        }
+    }
+
+    private void RefreshBannerImage()
+    {
+        IsCustomNetworkBanner = true;
+        var bitmap = new BitmapImage();
+        bitmap.BeginInit();
+        bitmap.UriSource = new Uri(Path.GetFullPath(_bannerImageService.NetworkImagePath));
+        bitmap.CacheOption = BitmapCacheOption.OnLoad;
+        bitmap.CreateOptions = BitmapCreateOptions.IgnoreImageCache;
+        bitmap.EndInit();
+        BannerImageSource = bitmap;
+        _logger.LogInformation("已加载自定义背景图片url");
+    }
+
+    private void CancelBannerDownload()
+    {
+        var cancellationTokenSource = _bannerDownloadCancellationTokenSource;
+        _bannerDownloadCancellationTokenSource = null;
+        cancellationTokenSource?.Cancel();
+        _bannerImageService.InvalidatePendingDownloads();
     }
 
     [RelayCommand]
@@ -603,10 +889,63 @@ public partial class HomePageViewModel : ViewModel
     }
 
     [RelayCommand]
+    private void ChangeWebBannerImage()
+    {
+        try
+        {
+            CancelBannerDownload();
+            // 打开窗口
+            var vm = App.GetService<WebImageInputViewModel>();
+            var webImageInput = new WebImageInput(vm!);
+            webImageInput.Owner = Application.Current.MainWindow;
+            vm!.SubmitCompleted += RefreshBannerImage;
+            try
+            {
+                webImageInput.ShowDialog();
+            }
+            finally
+            {
+                vm.SubmitCompleted -= RefreshBannerImage;
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "更换背景图片失败");
+            Toast.Error($"更换背景图片失败: {ex.Message}");
+        }
+    }
+
+    [RelayCommand]
+    private async Task RefreshWebBannerImageAsync()
+    {
+        try
+        {
+            // 检查url文件
+            var url = _bannerImageService.ReadConfiguredUrl();
+            // 判断是否有内容
+            if (!string.IsNullOrEmpty(url))
+            {
+                await DownloadAndApplyBannerImageAsync(url, true);
+            }
+            else
+            {
+                CancelBannerDownload();
+                LoadFallbackBannerImage();
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "刷新背景图片失败");
+            Toast.Error($"刷新背景图片失败: {ex.Message}");
+        }
+    }
+
+    [RelayCommand]
     private void ResetBannerImage()
     {
         try
         {
+            CancelBannerDownload();
             // 获取自定义图片的完整路径
             var customImageFullPath = Path.GetFullPath(_customBannerImagePath);
             _logger.LogInformation("尝试恢复默认背景图片，自定义图片路径: {CustomPath}", customImageFullPath);
@@ -623,8 +962,10 @@ public partial class HomePageViewModel : ViewModel
             if (File.Exists(customImageFullPath))
             {
                 File.Delete(customImageFullPath);
-                Toast.Success("已恢复为默认背景图片！");
             }
+            _bannerImageService.ResetNetworkImage();
+            IsCustomNetworkBanner = false;
+            Toast.Success("已恢复为默认背景图片！");
         }
         catch (Exception ex)
         {

@@ -1,6 +1,6 @@
 {
   "language": "CHS",
-  "version": "56882a11588d5e79a1b6b51739f9fb27e9952fd7",
+  "version": "d8ab29ce843fe7f2a41aa63458fd020a9da130ff",
   "data": [
     {
       "sceneId": 3,
@@ -13806,6 +13806,198 @@
           ]
         },
         {
+          "id": 1752,
+          "type": "Goddess",
+          "name": "新月神像",
+          "country": "挪德卡莱",
+          "areas": [
+            "杜南纳深坑",
+            "雾灵渚"
+          ],
+          "position": [
+            5503.6,
+            200.18,
+            8954.82
+          ],
+          "tranPosition": [
+            5503.615,
+            200.53369,
+            8960.807
+          ]
+        },
+        {
+          "id": 1757,
+          "type": "Goddess",
+          "name": "七天神像-冰",
+          "country": "至冬",
+          "areas": [
+            "古兽冰原"
+          ],
+          "position": [
+            7607.96,
+            208.25,
+            7842.39
+          ],
+          "tranPosition": [
+            7592.5435,
+            208.81148,
+            7840.712
+          ]
+        },
+        {
+          "id": 1758,
+          "type": "Goddess",
+          "name": "七天神像-冰",
+          "country": "至冬",
+          "areas": [
+            "永凝冻土"
+          ],
+          "position": [
+            9480.659,
+            380.5598,
+            6755.051
+          ],
+          "tranPosition": [
+            9484.34,
+            380.5663,
+            6751.787
+          ]
+        },
+        {
+          "id": 1759,
+          "type": "Goddess",
+          "name": "七天神像-冰",
+          "country": "至冬",
+          "areas": [
+            "霜殛寒峰"
+          ],
+          "position": [
+            8323.37,
+            369.4373,
+            6655.25
+          ],
+          "tranPosition": [
+            8320.66,
+            369.184,
+            6650.75
+          ]
+        },
+        {
+          "id": 1760,
+          "type": "Goddess",
+          "name": "七天神像-冰",
+          "country": "至冬",
+          "areas": [
+            "焰羽谷"
+          ],
+          "position": [
+            9286.47,
+            195.5972,
+            7897.01
+          ],
+          "tranPosition": [
+            9272.884,
+            192.7431,
+            7890.28
+          ]
+        },
+        {
+          "id": 1761,
+          "type": "Goddess",
+          "name": "七天神像-冰",
+          "country": "至冬",
+          "areas": [
+            "白桦雪葬地"
+          ],
+          "position": [
+            9721.123,
+            378.6341,
+            5700.875
+          ],
+          "tranPosition": [
+            9718.483,
+            378.80057,
+            5697.8057
+          ]
+        },
+        {
+          "id": 1770,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "挪德卡莱",
+          "areas": [
+            "杜南纳深坑",
+            "杜南纳前进站"
+          ],
+          "position": [
+            5648.06,
+            183.09,
+            8476.53
+          ],
+          "tranPosition": [
+            5661.0815,
+            187.38628,
+            8463.103
+          ]
+        },
+        {
+          "id": 1771,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "挪德卡莱",
+          "areas": [
+            "杜南纳深坑"
+          ],
+          "position": [
+            5819.33,
+            72.319,
+            8724.524
+          ],
+          "tranPosition": [
+            5796.165,
+            65.492,
+            8732.813
+          ]
+        },
+        {
+          "id": 1772,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "挪德卡莱",
+          "areas": [
+            "杜南纳深坑"
+          ],
+          "position": [
+            5657.411,
+            -148.996,
+            8672.942
+          ],
+          "tranPosition": [
+            5665.688,
+            -150.169,
+            8658.072
+          ]
+        },
+        {
+          "id": 1785,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "白桦雪葬地"
+          ],
+          "position": [
+            9401.072,
+            378.1149,
+            5869.346
+          ],
+          "tranPosition": [
+            9399.755,
+            378.7415,
+            5866.65
+          ]
+        },
+        {
           "id": 1803,
           "type": "TeleportWaypoint",
           "name": "传送锚点",
@@ -13905,6 +14097,82 @@
           ]
         },
         {
+          "id": 1833,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "白桦雪葬地"
+          ],
+          "position": [
+            10382.77,
+            564.5144,
+            5527.506
+          ],
+          "tranPosition": [
+            10387.274,
+            564.768,
+            5527.3213
+          ]
+        },
+        {
+          "id": 1834,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "白桦雪葬地"
+          ],
+          "position": [
+            10425.86,
+            644.1411,
+            5397.858
+          ],
+          "tranPosition": [
+            10426.551,
+            644.31915,
+            5400.2275
+          ]
+        },
+        {
+          "id": 1835,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "白桦雪葬地"
+          ],
+          "position": [
+            10316.67,
+            769.8664,
+            5477.81
+          ],
+          "tranPosition": [
+            10315.098,
+            770.5175,
+            5485.6206
+          ]
+        },
+        {
+          "id": 1842,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "古兽冰原"
+          ],
+          "position": [
+            7023.16,
+            202.134,
+            8684.22
+          ],
+          "tranPosition": [
+            7027.2866,
+            202.03935,
+            8684.626
+          ]
+        },
+        {
           "id": 1865,
           "type": "TeleportWaypoint",
           "name": "传送锚点",
@@ -13998,6 +14266,120 @@
             3310.141,
             237.4942,
             -82.18768
+          ]
+        },
+        {
+          "id": 1886,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "挪德卡莱",
+          "areas": [
+            "杜南纳深坑"
+          ],
+          "position": [
+            5372.094,
+            200.752,
+            9049.872
+          ],
+          "tranPosition": [
+            5364.4,
+            200.231,
+            9066.096
+          ]
+        },
+        {
+          "id": 1914,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "焰羽谷"
+          ],
+          "position": [
+            9124.076,
+            123.7045,
+            8236.475
+          ],
+          "tranPosition": [
+            9125.066,
+            122.9,
+            8240.865
+          ]
+        },
+        {
+          "id": 1915,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "焰羽谷"
+          ],
+          "position": [
+            9116.161,
+            13.8832,
+            8408.255
+          ],
+          "tranPosition": [
+            9112.467,
+            13.63885,
+            8407.578
+          ]
+        },
+        {
+          "id": 1916,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "焰羽谷"
+          ],
+          "position": [
+            8785.744,
+            87.33034,
+            8498.223
+          ],
+          "tranPosition": [
+            8785.949,
+            87.26644,
+            8493.589
+          ]
+        },
+        {
+          "id": 1917,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "焰羽谷"
+          ],
+          "position": [
+            8758.3,
+            134.324,
+            8633.279
+          ],
+          "tranPosition": [
+            8754.279,
+            133.4983,
+            8632.59
+          ]
+        },
+        {
+          "id": 1918,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "焰羽谷"
+          ],
+          "position": [
+            8701.809,
+            124.868,
+            8823.034
+          ],
+          "tranPosition": [
+            8706.638,
+            124.7185,
+            8821.025
           ]
         },
         {
@@ -14103,6 +14485,139 @@
             3591.2407,
             236.71031,
             -245.17517
+          ]
+        },
+        {
+          "id": 1927,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "永凝冻土"
+          ],
+          "position": [
+            8676.665,
+            262.8333,
+            6544.799
+          ],
+          "tranPosition": [
+            8672,
+            263,
+            6541
+          ]
+        },
+        {
+          "id": 1930,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "霜殛寒峰"
+          ],
+          "position": [
+            8138.425,
+            467.2558,
+            6719.471
+          ],
+          "tranPosition": [
+            8141,
+            467.6,
+            6721
+          ]
+        },
+        {
+          "id": 1931,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "霜殛寒峰"
+          ],
+          "position": [
+            8379.836,
+            496.6054,
+            6326.741
+          ],
+          "tranPosition": [
+            8384.702,
+            495.9999,
+            6322.085
+          ]
+        },
+        {
+          "id": 1932,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "霜殛寒峰"
+          ],
+          "position": [
+            8243.422,
+            530.9639,
+            6213.676
+          ],
+          "tranPosition": [
+            8239.692,
+            529.971,
+            6205.309
+          ]
+        },
+        {
+          "id": 1933,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "霜殛寒峰"
+          ],
+          "position": [
+            8186.803,
+            651.07,
+            6107.146
+          ],
+          "tranPosition": [
+            8186.12,
+            650.20917,
+            6100.882
+          ]
+        },
+        {
+          "id": 1934,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "霜殛寒峰"
+          ],
+          "position": [
+            7965,
+            1184.045,
+            6232
+          ],
+          "tranPosition": [
+            7967.333,
+            1183.8265,
+            6237.8794
+          ]
+        },
+        {
+          "id": 1939,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "白桦雪葬地"
+          ],
+          "position": [
+            10078.23,
+            429.274,
+            5538.903
+          ],
+          "tranPosition": [
+            10078.31,
+            429.59317,
+            5534.336
           ]
         },
         {
@@ -14225,6 +14740,243 @@
           ]
         },
         {
+          "id": 1963,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "永凝冻土"
+          ],
+          "position": [
+            9291.603,
+            281.6779,
+            6915.151
+          ],
+          "tranPosition": [
+            9299.424,
+            281.6672,
+            6908.7036
+          ]
+        },
+        {
+          "id": 1969,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "永凝冻土"
+          ],
+          "position": [
+            10012.92,
+            390.3879,
+            6481.874
+          ],
+          "tranPosition": [
+            10020.49,
+            389.2664,
+            6488.673
+          ]
+        },
+        {
+          "id": 1970,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "焰羽谷"
+          ],
+          "position": [
+            9029.309,
+            60.4,
+            8510.335
+          ],
+          "tranPosition": [
+            9025.476,
+            59.53087,
+            8506.366
+          ]
+        },
+        {
+          "id": 1975,
+          "type": "Goddess",
+          "name": "七天神像-冰",
+          "country": "至冬",
+          "areas": [
+            "新基捷城",
+            "新基捷城市区"
+          ],
+          "position": [
+            9889.805,
+            -329.335,
+            4445.208
+          ],
+          "tranPosition": [
+            9884.532,
+            -329.55765,
+            4435.729
+          ]
+        },
+        {
+          "id": 1976,
+          "type": "Goddess",
+          "name": "七天神像-冰",
+          "country": "至冬",
+          "areas": [
+            "如翼之峰",
+            "特普洛绿洲"
+          ],
+          "position": [
+            10093.02,
+            162.9787,
+            3817.643
+          ],
+          "tranPosition": [
+            10088.33,
+            162.8,
+            3834.067
+          ]
+        },
+        {
+          "id": 1991,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "如翼之峰"
+          ],
+          "position": [
+            9415.39,
+            176.583,
+            2924.66
+          ],
+          "tranPosition": [
+            9409.771,
+            174.7226,
+            2928.981
+          ]
+        },
+        {
+          "id": 1992,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "如翼之峰",
+            "旧基捷城"
+          ],
+          "position": [
+            9454.61,
+            253.82,
+            2762.28
+          ],
+          "tranPosition": [
+            9452.008,
+            247.9678,
+            2786.641
+          ]
+        },
+        {
+          "id": 1993,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "如翼之峰",
+            "旧基捷城"
+          ],
+          "position": [
+            9359.17,
+            405.2,
+            2556.35
+          ],
+          "tranPosition": [
+            9353.967,
+            405.4584,
+            2565.135
+          ]
+        },
+        {
+          "id": 1994,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "如翼之峰",
+            "古鳞者空窟"
+          ],
+          "position": [
+            9322.361,
+            420.476,
+            2267.589
+          ],
+          "tranPosition": [
+            9315.691,
+            420.115,
+            2269.394
+          ]
+        },
+        {
+          "id": 1997,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "永凝冻土"
+          ],
+          "position": [
+            10006.61,
+            243.5205,
+            6776.716
+          ],
+          "tranPosition": [
+            10011.881,
+            243.7024,
+            6785.3833
+          ]
+        },
+        {
+          "id": 2003,
+          "type": "BlessDomain",
+          "name": "山风的荆冕",
+          "country": "蒙德",
+          "areas": [
+            "风息山"
+          ],
+          "position": [
+            3266.666,
+            290.28,
+            47.39246
+          ],
+          "tranPosition": [
+            3258.3,
+            289.17,
+            47.8
+          ],
+          "rewards": [
+            "天之美赐",
+            "影中沉凝的幻灭"
+          ]
+        },
+        {
+          "id": 2004,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "白桦雪葬地"
+          ],
+          "position": [
+            9378.858,
+            390.5187,
+            5980.271
+          ],
+          "tranPosition": [
+            9377.791,
+            390.83237,
+            5977.5596
+          ]
+        },
+        {
           "id": 2009,
           "type": "TeleportWaypoint",
           "name": "传送锚点",
@@ -14241,6 +14993,124 @@
             2888.099,
             228.76279,
             -748.8444
+          ]
+        },
+        {
+          "id": 2014,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "永凝冻土"
+          ],
+          "position": [
+            9529.721,
+            289.1208,
+            6939.133
+          ],
+          "tranPosition": [
+            9525.012,
+            289.4783,
+            6937.187
+          ]
+        },
+        {
+          "id": 2015,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "永凝冻土"
+          ],
+          "position": [
+            9359.955,
+            377.3225,
+            6517.049
+          ],
+          "tranPosition": [
+            9356.417,
+            378.00113,
+            6513.739
+          ]
+        },
+        {
+          "id": 2021,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "新基捷城",
+            "贝洛沃迪港"
+          ],
+          "position": [
+            9038.983,
+            211.7871,
+            3463.835
+          ],
+          "tranPosition": [
+            9042.896,
+            212,
+            3460.393
+          ]
+        },
+        {
+          "id": 2022,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "新基捷城",
+            "贝洛沃迪港"
+          ],
+          "position": [
+            8893.15,
+            208.962,
+            3407.52
+          ],
+          "tranPosition": [
+            8892.597,
+            209.16731,
+            3412.0732
+          ]
+        },
+        {
+          "id": 2023,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "新基捷城",
+            "贝洛沃迪港"
+          ],
+          "position": [
+            8791.751,
+            224.8928,
+            3393.948
+          ],
+          "tranPosition": [
+            8808.659,
+            223.73792,
+            3380.6294
+          ]
+        },
+        {
+          "id": 2024,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "新基捷城",
+            "贝洛沃迪港"
+          ],
+          "position": [
+            8853.842,
+            212.222,
+            3201.589
+          ],
+          "tranPosition": [
+            8853.561,
+            212.4,
+            3187.642
           ]
         },
         {
@@ -14282,6 +15152,26 @@
           ]
         },
         {
+          "id": 2044,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "如翼之峰",
+            "古鳞者空窟"
+          ],
+          "position": [
+            9355.428,
+            473.648,
+            1995.751
+          ],
+          "tranPosition": [
+            9364.345,
+            473.3158,
+            1999.03
+          ]
+        },
+        {
           "id": 2051,
           "type": "TeleportWaypoint",
           "name": "传送锚点",
@@ -14317,6 +15207,1477 @@
             3788.4019,
             347.94803,
             -217.91002
+          ]
+        },
+        {
+          "id": 2053,
+          "type": "TrounceDomain",
+          "name": "万有涅槃缚境",
+          "country": "须弥",
+          "areas": [
+            "护世森",
+            "茸蕈窟"
+          ],
+          "position": [
+            221.1095,
+            270.9658,
+            2915.052
+          ],
+          "tranPosition": [
+            217.3052,
+            268.16556,
+            2917.7302
+          ],
+          "rewards": [
+            "亵渎的新芽",
+            "扭曲的枯枝",
+            "赝作的树脂"
+          ]
+        },
+        {
+          "id": 2059,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "如翼之峰",
+            "慈皑圣原"
+          ],
+          "position": [
+            9818.241,
+            207.877,
+            3939.343
+          ],
+          "tranPosition": [
+            9830.079,
+            207.26619,
+            3942.2273
+          ]
+        },
+        {
+          "id": 2064,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "永凝冻土"
+          ],
+          "position": [
+            9465.516,
+            251.6799,
+            7659.296
+          ],
+          "tranPosition": [
+            9477.357,
+            251.6754,
+            7648.06
+          ]
+        },
+        {
+          "id": 2071,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "古兽冰原"
+          ],
+          "position": [
+            8160.633,
+            209.925,
+            8245.112
+          ],
+          "tranPosition": [
+            8159.625,
+            210.877,
+            8250.61
+          ]
+        },
+        {
+          "id": 2074,
+          "type": "MasteryDomain",
+          "name": "荒坠的圣迹",
+          "country": "至冬",
+          "areas": [
+            "霜殛寒峰"
+          ],
+          "position": [
+            8384.9,
+            311.38,
+            6891.6
+          ],
+          "tranPosition": [
+            8389.495,
+            311.2613,
+            6894.088
+          ],
+          "rewards": [
+            "「慈爱」的哲学",
+            "「坚忍」的哲学",
+            "「荣光」的哲学"
+          ]
+        },
+        {
+          "id": 2075,
+          "type": "BlessDomain",
+          "name": "逆悬的冰河",
+          "country": "至冬",
+          "areas": [
+            "永凝冻土"
+          ],
+          "position": [
+            8919.8,
+            174.22,
+            7470.996
+          ],
+          "tranPosition": [
+            8914.916,
+            174,
+            7468
+          ],
+          "rewards": [
+            "血红之证",
+            "炉火融炼之心"
+          ]
+        },
+        {
+          "id": 2080,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "霜殛寒峰"
+          ],
+          "position": [
+            9031.03,
+            254.59,
+            6112.99
+          ],
+          "tranPosition": [
+            9033.588,
+            254.4,
+            6115.346
+          ]
+        },
+        {
+          "id": 2081,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "永凝冻土"
+          ],
+          "position": [
+            9217.108,
+            203.6834,
+            7553.813
+          ],
+          "tranPosition": [
+            9220.383,
+            203.668,
+            7555.104
+          ]
+        },
+        {
+          "id": 2106,
+          "type": "ForgeryDomain",
+          "name": "妄念的创痕",
+          "country": "至冬",
+          "areas": [
+            "永凝冻土"
+          ],
+          "position": [
+            9053.24,
+            83.06,
+            6924.03
+          ],
+          "tranPosition": [
+            9055.321,
+            82.74394,
+            6930.534
+          ],
+          "rewards": [
+            "苍星军势的征服",
+            "藏窖灵浆的恣意",
+            "凛雪帝皇的辞决"
+          ]
+        },
+        {
+          "id": 2119,
+          "type": "Other",
+          "name": "隐居处",
+          "country": "枫丹",
+          "areas": [
+            "苍晶区"
+          ],
+          "position": [
+            2667.7,
+            335.0652,
+            4643.944
+          ],
+          "tranPosition": [
+            2667.7,
+            335.06516,
+            4643.944
+          ]
+        },
+        {
+          "id": 2121,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "古兽冰原"
+          ],
+          "position": [
+            7972.39,
+            197.96,
+            8112.94
+          ],
+          "tranPosition": [
+            7972.289,
+            197.452,
+            8106.089
+          ]
+        },
+        {
+          "id": 2122,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "霜殛寒峰"
+          ],
+          "position": [
+            7766.77,
+            200.11,
+            6646.71
+          ],
+          "tranPosition": [
+            7771,
+            200.1,
+            6647
+          ]
+        },
+        {
+          "id": 2123,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "永凝冻土"
+          ],
+          "position": [
+            10172.9,
+            200.087,
+            7340.398
+          ],
+          "tranPosition": [
+            10176.437,
+            200.06746,
+            7340.462
+          ]
+        },
+        {
+          "id": 2128,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "古兽冰原"
+          ],
+          "position": [
+            8526.15,
+            219.51,
+            7816.77
+          ],
+          "tranPosition": [
+            8520.603,
+            219.51001,
+            7813.76
+          ]
+        },
+        {
+          "id": 2130,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "永凝冻土"
+          ],
+          "position": [
+            9313.96,
+            71.46281,
+            7156.7
+          ],
+          "tranPosition": [
+            9310.305,
+            69.94579,
+            7164.084
+          ]
+        },
+        {
+          "id": 2134,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "古兽冰原"
+          ],
+          "position": [
+            7901.008,
+            198.6886,
+            7144.097
+          ],
+          "tranPosition": [
+            7900.7725,
+            198.81895,
+            7141.667
+          ]
+        },
+        {
+          "id": 2135,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "古兽冰原"
+          ],
+          "position": [
+            7959.92,
+            197.736,
+            7461.41
+          ],
+          "tranPosition": [
+            7962.647,
+            197.62982,
+            7466.438
+          ]
+        },
+        {
+          "id": 2136,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "永凝冻土"
+          ],
+          "position": [
+            8545.167,
+            95.171,
+            7556.558
+          ],
+          "tranPosition": [
+            8540.518,
+            94.994,
+            7562.398
+          ]
+        },
+        {
+          "id": 2137,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "霜殛寒峰"
+          ],
+          "position": [
+            8521.69,
+            324.5914,
+            6798.677
+          ],
+          "tranPosition": [
+            8522.369,
+            324.641,
+            6796.293
+          ]
+        },
+        {
+          "id": 2138,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "霜殛寒峰"
+          ],
+          "position": [
+            8236.681,
+            511.222,
+            6177.117
+          ],
+          "tranPosition": [
+            8233,
+            511,
+            6174
+          ]
+        },
+        {
+          "id": 2139,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "霜殛寒峰"
+          ],
+          "position": [
+            8340.315,
+            487.361,
+            6252.873
+          ],
+          "tranPosition": [
+            8342,
+            487,
+            6247
+          ]
+        },
+        {
+          "id": 2140,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "霜殛寒峰"
+          ],
+          "position": [
+            8255.716,
+            505.4232,
+            6115.118
+          ],
+          "tranPosition": [
+            8248.169,
+            505.348,
+            6128.001
+          ]
+        },
+        {
+          "id": 2141,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "霜殛寒峰"
+          ],
+          "position": [
+            8323.679,
+            524.9395,
+            6220.577
+          ],
+          "tranPosition": [
+            8319.424,
+            525.0103,
+            6219.137
+          ]
+        },
+        {
+          "id": 2144,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "永凝冻土"
+          ],
+          "position": [
+            9623.532,
+            397.318,
+            6693.813
+          ],
+          "tranPosition": [
+            9624.359,
+            397.28372,
+            6689.728
+          ]
+        },
+        {
+          "id": 2145,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "永凝冻土"
+          ],
+          "position": [
+            9914.873,
+            411.636,
+            6682.366
+          ],
+          "tranPosition": [
+            9910.051,
+            411.76312,
+            6693.2163
+          ]
+        },
+        {
+          "id": 2146,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "永凝冻土"
+          ],
+          "position": [
+            9569.85,
+            290.929,
+            6672.967
+          ],
+          "tranPosition": [
+            9569.976,
+            290.52704,
+            6680.4785
+          ]
+        },
+        {
+          "id": 2147,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "永凝冻土"
+          ],
+          "position": [
+            9666.27,
+            310.099,
+            6863.132
+          ],
+          "tranPosition": [
+            9656.448,
+            309.97446,
+            6866.9644
+          ]
+        },
+        {
+          "id": 2148,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "永凝冻土"
+          ],
+          "position": [
+            9571.431,
+            395.29,
+            6573.068
+          ],
+          "tranPosition": [
+            9580.595,
+            395.29,
+            6583.505
+          ]
+        },
+        {
+          "id": 2150,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "焰羽谷"
+          ],
+          "position": [
+            8901.16,
+            77.681,
+            8409.658
+          ],
+          "tranPosition": [
+            8901.473,
+            76.90004,
+            8414.474
+          ]
+        },
+        {
+          "id": 2151,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "如翼之峰",
+            "星贯长峡"
+          ],
+          "position": [
+            9414.206,
+            239.7645,
+            3055.469
+          ],
+          "tranPosition": [
+            9442.126,
+            244.8145,
+            3077.198
+          ]
+        },
+        {
+          "id": 2152,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "霜殛寒峰"
+          ],
+          "position": [
+            8727.032,
+            247.0683,
+            6940.968
+          ],
+          "tranPosition": [
+            8730.908,
+            247.36493,
+            6940.443
+          ]
+        },
+        {
+          "id": 2155,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "挪德卡莱",
+          "areas": [
+            "杜南纳深坑",
+            "杜南纳前进站"
+          ],
+          "position": [
+            5737.902,
+            -81.79146,
+            8381.681
+          ],
+          "tranPosition": [
+            5735.649,
+            -81.79146,
+            8378.32
+          ]
+        },
+        {
+          "id": 2157,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "如翼之峰",
+            "旧基捷城"
+          ],
+          "position": [
+            9241.707,
+            462.1462,
+            2431.592
+          ],
+          "tranPosition": [
+            9238.74,
+            462.0895,
+            2427.238
+          ]
+        },
+        {
+          "id": 2164,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "永凝冻土"
+          ],
+          "position": [
+            8963.289,
+            72.221,
+            7133.3
+          ],
+          "tranPosition": [
+            8965.654,
+            72.223,
+            7136.623
+          ]
+        },
+        {
+          "id": 2174,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "永凝冻土"
+          ],
+          "position": [
+            8687.174,
+            72.966,
+            7329.471
+          ],
+          "tranPosition": [
+            8684.707,
+            73.075356,
+            7328.901
+          ]
+        },
+        {
+          "id": 2175,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "新基捷城",
+            "晶树溶洞"
+          ],
+          "position": [
+            10535.57,
+            -47.85485,
+            3851.259
+          ],
+          "tranPosition": [
+            10540.78,
+            -47.83849,
+            3849.245
+          ]
+        },
+        {
+          "id": 2176,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "新基捷城",
+            "雪桦车站"
+          ],
+          "position": [
+            9343.595,
+            255.5228,
+            4799.528
+          ],
+          "tranPosition": [
+            9338.094,
+            255.502,
+            4794.93
+          ]
+        },
+        {
+          "id": 2185,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "古兽冰原"
+          ],
+          "position": [
+            7500.75,
+            268.773,
+            7981.56
+          ],
+          "tranPosition": [
+            7500.952,
+            268.9298,
+            7974.168
+          ]
+        },
+        {
+          "id": 2186,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "永凝冻土"
+          ],
+          "position": [
+            8694.192,
+            159.1647,
+            8262.85
+          ],
+          "tranPosition": [
+            8693.731,
+            159.1647,
+            8265.318
+          ]
+        },
+        {
+          "id": 2187,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "永凝冻土"
+          ],
+          "position": [
+            10075.43,
+            201.7885,
+            6915.292
+          ],
+          "tranPosition": [
+            10074.396,
+            201.969,
+            6910.768
+          ]
+        },
+        {
+          "id": 2197,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "新基捷城",
+            "皇家轨道运输局"
+          ],
+          "position": [
+            9609.14,
+            -324.2596,
+            4338.746
+          ],
+          "tranPosition": [
+            9606.183,
+            -324.43,
+            4329.817
+          ]
+        },
+        {
+          "id": 2198,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "古兽冰原"
+          ],
+          "position": [
+            7721.667,
+            217,
+            7668.392
+          ],
+          "tranPosition": [
+            7726.9326,
+            216.99998,
+            7677.619
+          ]
+        },
+        {
+          "id": 2202,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "如翼之峰",
+            "星贯长峡"
+          ],
+          "position": [
+            9636.399,
+            141.086,
+            3529.624
+          ],
+          "tranPosition": [
+            9643.984,
+            136.5994,
+            3525.657
+          ]
+        },
+        {
+          "id": 2203,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "如翼之峰",
+            "星贯长峡"
+          ],
+          "position": [
+            9608.396,
+            28.45932,
+            3138.472
+          ],
+          "tranPosition": [
+            9607.919,
+            27.85483,
+            3132.666
+          ]
+        },
+        {
+          "id": 2204,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "永凝冻土"
+          ],
+          "position": [
+            9658.71,
+            215.6033,
+            7574.98
+          ],
+          "tranPosition": [
+            9663.209,
+            215.3176,
+            7581.161
+          ]
+        },
+        {
+          "id": 2205,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "永凝冻土"
+          ],
+          "position": [
+            8955.364,
+            184.7088,
+            7794.522
+          ],
+          "tranPosition": [
+            8955.393,
+            184.89275,
+            7798.7583
+          ]
+        },
+        {
+          "id": 2206,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "如翼之峰"
+          ],
+          "position": [
+            9318.275,
+            710.9491,
+            2030.278
+          ],
+          "tranPosition": [
+            9321.963,
+            705.2628,
+            2044.495
+          ]
+        },
+        {
+          "id": 2209,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "新基捷城"
+          ],
+          "position": [
+            9829.394,
+            -440.6521,
+            4246.138
+          ],
+          "tranPosition": [
+            9831,
+            -441,
+            4243
+          ]
+        },
+        {
+          "id": 2210,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "如翼之峰",
+            "克什尼克矿区"
+          ],
+          "position": [
+            9885.385,
+            -498.2027,
+            3990.733
+          ],
+          "tranPosition": [
+            9887.637,
+            -498,
+            3993.3328
+          ]
+        },
+        {
+          "id": 2211,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "如翼之峰",
+            "克什尼克矿区"
+          ],
+          "position": [
+            9959.538,
+            -514.4128,
+            3868.934
+          ],
+          "tranPosition": [
+            9958.998,
+            -514.3934,
+            3864.6172
+          ]
+        },
+        {
+          "id": 2219,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "霜殛寒峰"
+          ],
+          "position": [
+            8670.113,
+            245.343,
+            6083.86
+          ],
+          "tranPosition": [
+            8675,
+            244,
+            6079
+          ]
+        },
+        {
+          "id": 2220,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "永凝冻土"
+          ],
+          "position": [
+            8672.722,
+            199.118,
+            6613.672
+          ],
+          "tranPosition": [
+            8675,
+            199,
+            6609
+          ]
+        },
+        {
+          "id": 2225,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "白桦雪葬地"
+          ],
+          "position": [
+            10496.84,
+            525.3665,
+            5535.032
+          ],
+          "tranPosition": [
+            10492.514,
+            525.6209,
+            5533.935
+          ]
+        },
+        {
+          "id": 2228,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "古兽冰原"
+          ],
+          "position": [
+            8337.123,
+            197,
+            7394.98
+          ],
+          "tranPosition": [
+            8341.697,
+            199.09085,
+            7387.796
+          ]
+        },
+        {
+          "id": 2230,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "新基捷城",
+            "「大枢纽」"
+          ],
+          "position": [
+            9508.825,
+            223.857,
+            4393.131
+          ],
+          "tranPosition": [
+            9512.083,
+            219.1731,
+            4382.722
+          ]
+        },
+        {
+          "id": 2231,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "如翼之峰"
+          ],
+          "position": [
+            9655.672,
+            -748.1147,
+            2723.444
+          ],
+          "tranPosition": [
+            9663.996,
+            -748,
+            2714.1594
+          ]
+        },
+        {
+          "id": 2232,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "如翼之峰",
+            "特普洛绿洲"
+          ],
+          "position": [
+            10214.45,
+            175.2431,
+            3921.575
+          ],
+          "tranPosition": [
+            10216.631,
+            176.5055,
+            3911.1794
+          ]
+        },
+        {
+          "id": 2233,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "如翼之峰",
+            "特普洛绿洲"
+          ],
+          "position": [
+            10028.34,
+            175.59,
+            4015.731
+          ],
+          "tranPosition": [
+            10021,
+            174.9,
+            4011.438
+          ]
+        },
+        {
+          "id": 2237,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "新基捷城",
+            "新基捷城市区"
+          ],
+          "position": [
+            10023.83,
+            -309.1937,
+            4538.696
+          ],
+          "tranPosition": [
+            10018.28,
+            -309.1938,
+            4532.528
+          ]
+        },
+        {
+          "id": 2239,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "新基捷城",
+            "晶矿精炼厂"
+          ],
+          "position": [
+            9924.272,
+            -321.4512,
+            4228.811
+          ],
+          "tranPosition": [
+            9924.332,
+            -321.499,
+            4226.34
+          ]
+        },
+        {
+          "id": 2240,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "新基捷城",
+            "晶树溶洞"
+          ],
+          "position": [
+            10709.7,
+            -67.757,
+            4049.211
+          ],
+          "tranPosition": [
+            10717.62,
+            -68,
+            4048.776
+          ]
+        },
+        {
+          "id": 2241,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "新基捷城",
+            "晶树溶洞"
+          ],
+          "position": [
+            10594.53,
+            -88.527,
+            4166.193
+          ],
+          "tranPosition": [
+            10594.24,
+            -90.38538,
+            4152.527
+          ]
+        },
+        {
+          "id": 2242,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "新基捷城"
+          ],
+          "position": [
+            10875.02,
+            -59.56293,
+            4164.31
+          ],
+          "tranPosition": [
+            10878,
+            -60,
+            4164
+          ]
+        },
+        {
+          "id": 2243,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "新基捷城"
+          ],
+          "position": [
+            10864.17,
+            -56.05627,
+            4324.624
+          ],
+          "tranPosition": [
+            10863,
+            -56,
+            4328
+          ]
+        },
+        {
+          "id": 2261,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "如翼之峰",
+            "旧基捷城"
+          ],
+          "position": [
+            9385.94,
+            326.304,
+            2593.983
+          ],
+          "tranPosition": [
+            9377.915,
+            324.94318,
+            2591.974
+          ]
+        },
+        {
+          "id": 2262,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "霜殛寒峰"
+          ],
+          "position": [
+            7654.307,
+            208.1089,
+            6275.62
+          ],
+          "tranPosition": [
+            7656.106,
+            208,
+            6278.301
+          ]
+        },
+        {
+          "id": 2278,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "如翼之峰",
+            "克什尼克矿区"
+          ],
+          "position": [
+            10009.38,
+            -542.0287,
+            3722
+          ],
+          "tranPosition": [
+            10000.878,
+            -543.29205,
+            3728.396
+          ]
+        },
+        {
+          "id": 2319,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "新基捷城",
+            "影中高塔之谷"
+          ],
+          "position": [
+            9521.59,
+            -681.3279,
+            3916.43
+          ],
+          "tranPosition": [
+            9530.388,
+            -681.3985,
+            3910.179
+          ]
+        },
+        {
+          "id": 2320,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "如翼之峰",
+            "慈皑圣原"
+          ],
+          "position": [
+            9844.68,
+            190.64,
+            3745.659
+          ],
+          "tranPosition": [
+            9842.527,
+            189.1931,
+            3737.428
+          ]
+        },
+        {
+          "id": 2352,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "新基捷城",
+            "贝洛沃迪港"
+          ],
+          "position": [
+            8724.128,
+            205.61,
+            3101.731
+          ],
+          "tranPosition": [
+            8732.123,
+            205.75189,
+            3103.4475
+          ]
+        },
+        {
+          "id": 2353,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "新基捷城"
+          ],
+          "position": [
+            8919.297,
+            122.677,
+            3702.686
+          ],
+          "tranPosition": [
+            8923.829,
+            122.6433,
+            3702.464
+          ]
+        },
+        {
+          "id": 2354,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "新基捷城",
+            "矿底的阴影浮流之地"
+          ],
+          "position": [
+            9282.651,
+            -286.3106,
+            3768.688
+          ],
+          "tranPosition": [
+            9288.8,
+            -287.1,
+            3785
+          ]
+        },
+        {
+          "id": 2360,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "如翼之峰",
+            "矿底的阴影浮流之地"
+          ],
+          "position": [
+            9546.58,
+            -254.5152,
+            3642.758
+          ],
+          "tranPosition": [
+            9550.146,
+            -254.2,
+            3645.264
+          ]
+        },
+        {
+          "id": 2391,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "至冬",
+          "areas": [
+            "如翼之峰"
+          ],
+          "position": [
+            9617.924,
+            71.4,
+            2941.834
+          ],
+          "tranPosition": [
+            9611,
+            71.6,
+            2941
+          ]
+        },
+        {
+          "id": 2392,
+          "type": "Novokitezhgrad",
+          "name": "新基捷城",
+          "country": "至冬",
+          "areas": [
+            "新基捷城",
+            "新基捷城市区"
+          ],
+          "position": [
+            9983.299,
+            -311.5407,
+            4454.956
+          ],
+          "tranPosition": [
+            9952.515,
+            -315.6155,
+            4450.985
           ]
         }
       ]
@@ -15824,6 +18185,874 @@
             450.01736,
             -635.4016,
             -424.52426
+          ]
+        }
+      ]
+    },
+    {
+      "sceneId": 102,
+      "mapName": "MoonCanon",
+      "description": "霜月",
+      "points": [
+        {
+          "id": 2,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "挪德卡莱",
+          "areas": [
+            "月之高地",
+            "乌吉恩圈"
+          ],
+          "position": [
+            -907.226,
+            160.425,
+            -1680.223
+          ],
+          "tranPosition": [
+            -901.413,
+            158.026,
+            -1684.363
+          ]
+        },
+        {
+          "id": 3,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "挪德卡莱",
+          "areas": [
+            "月之高地",
+            "乌吉恩圈"
+          ],
+          "position": [
+            -494.408,
+            133.052,
+            -1561.802
+          ],
+          "tranPosition": [
+            -511.45,
+            135.877,
+            -1562.4321
+          ]
+        },
+        {
+          "id": 4,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "挪德卡莱",
+          "areas": [
+            "月之高地",
+            "乌吉恩圈"
+          ],
+          "position": [
+            -545.0283,
+            117.5827,
+            -1381.282
+          ],
+          "tranPosition": [
+            -552.01495,
+            117.88419,
+            -1383.2451
+          ]
+        },
+        {
+          "id": 5,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "挪德卡莱",
+          "areas": [
+            "月之高地",
+            "乌吉恩圈"
+          ],
+          "position": [
+            -591.984,
+            121.15,
+            -1738.738
+          ],
+          "tranPosition": [
+            -587.8843,
+            121.20779,
+            -1738.2545
+          ]
+        },
+        {
+          "id": 6,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "挪德卡莱",
+          "areas": [
+            "月之高地",
+            "伊比尼伯龙之眼"
+          ],
+          "position": [
+            -1678.318,
+            182.94,
+            -2761.796
+          ],
+          "tranPosition": [
+            -1676.798,
+            194,
+            -2783.61
+          ]
+        },
+        {
+          "id": 7,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "挪德卡莱",
+          "areas": [
+            "月之高地",
+            "伊比尼伯龙之眼"
+          ],
+          "position": [
+            -1483.85,
+            67.49,
+            -2704.52
+          ],
+          "tranPosition": [
+            -1479.688,
+            67.16596,
+            -2693.9316
+          ]
+        },
+        {
+          "id": 8,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "挪德卡莱",
+          "areas": [
+            "月之高地",
+            "伊比尼伯龙之眼"
+          ],
+          "position": [
+            -1587.151,
+            191.2832,
+            -2387.106
+          ],
+          "tranPosition": [
+            -1587.5383,
+            191.40216,
+            -2389.5994
+          ]
+        },
+        {
+          "id": 9,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "挪德卡莱",
+          "areas": [
+            "月之高地",
+            "伊比尼伯龙之眼"
+          ],
+          "position": [
+            -1450.524,
+            367.3307,
+            -2546.293
+          ],
+          "tranPosition": [
+            -1446.2823,
+            363.41806,
+            -2541.554
+          ]
+        },
+        {
+          "id": 11,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "挪德卡莱",
+          "areas": [
+            "月之高地"
+          ],
+          "position": [
+            -2150.918,
+            159.113,
+            -1201.031
+          ],
+          "tranPosition": [
+            -2152.2654,
+            159.25966,
+            -1202.3423
+          ]
+        },
+        {
+          "id": 14,
+          "type": "NodKraiMeetingPoint",
+          "name": "「努尔寂石阵列」",
+          "country": "挪德卡莱",
+          "areas": [
+            "月之高地",
+            "努尔寂石阵列"
+          ],
+          "position": [
+            -406.2371,
+            -96.1072,
+            -3834.781
+          ],
+          "tranPosition": [
+            -407.78897,
+            -95.6409,
+            -3836.8784
+          ]
+        },
+        {
+          "id": 15,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "挪德卡莱",
+          "areas": [
+            "月之高地",
+            "金屋"
+          ],
+          "position": [
+            -2598.697,
+            742.669,
+            751.644
+          ],
+          "tranPosition": [
+            -2592.3032,
+            744.15546,
+            754.01807
+          ]
+        },
+        {
+          "id": 16,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "挪德卡莱",
+          "areas": [
+            "月之高地",
+            "乌吉恩圈·动力引擎"
+          ],
+          "position": [
+            -280.676,
+            -1273.723,
+            -1554.356
+          ],
+          "tranPosition": [
+            -284.0275,
+            -1273.6338,
+            -1561.6951
+          ]
+        },
+        {
+          "id": 17,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "挪德卡莱",
+          "areas": [
+            "月之高地",
+            "乌吉恩圈·动力引擎"
+          ],
+          "position": [
+            -390.299,
+            -1438.287,
+            -1572.158
+          ],
+          "tranPosition": [
+            -382.77365,
+            -1437.225,
+            -1561.7397
+          ]
+        },
+        {
+          "id": 18,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "挪德卡莱",
+          "areas": [
+            "月荡海"
+          ],
+          "position": [
+            1171.739,
+            148.4582,
+            -209.442
+          ],
+          "tranPosition": [
+            1165.8525,
+            149.4895,
+            -207.84953
+          ]
+        },
+        {
+          "id": 19,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "挪德卡莱",
+          "areas": [
+            "月荡海"
+          ],
+          "position": [
+            1576.59,
+            60.483,
+            866.005
+          ],
+          "tranPosition": [
+            1580.94,
+            60.567,
+            865.562
+          ]
+        },
+        {
+          "id": 20,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "挪德卡莱",
+          "areas": [
+            "月之高地",
+            "乌吉恩圈"
+          ],
+          "position": [
+            -413.66,
+            130.48,
+            -1438.01
+          ],
+          "tranPosition": [
+            -404.358,
+            134.91,
+            -1454.527
+          ]
+        },
+        {
+          "id": 23,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "挪德卡莱",
+          "areas": [
+            "月之高地",
+            "旅者环形山"
+          ],
+          "position": [
+            -857.59,
+            76.90108,
+            -4261.34
+          ],
+          "tranPosition": [
+            -874.4471,
+            77.19083,
+            -4278.6455
+          ]
+        },
+        {
+          "id": 24,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "挪德卡莱",
+          "areas": [
+            "月之暗面"
+          ],
+          "position": [
+            -607.8207,
+            -702.2398,
+            6243.457
+          ],
+          "tranPosition": [
+            -617.3764,
+            -694.6721,
+            6270.6753
+          ]
+        },
+        {
+          "id": 25,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "挪德卡莱",
+          "areas": [
+            "月之暗面"
+          ],
+          "position": [
+            -621.2026,
+            -676.826,
+            6539.541
+          ],
+          "tranPosition": [
+            -617.3492,
+            -677.93134,
+            6542.8105
+          ]
+        },
+        {
+          "id": 27,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "挪德卡莱",
+          "areas": [
+            "月之高地"
+          ],
+          "position": [
+            -1300.526,
+            263.9683,
+            -1795.281
+          ],
+          "tranPosition": [
+            -1286.2494,
+            264.54312,
+            -1791.022
+          ]
+        },
+        {
+          "id": 28,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "挪德卡莱",
+          "areas": [
+            "月之高地",
+            "古月风暴研究所"
+          ],
+          "position": [
+            -914.09,
+            205.5181,
+            -545.43
+          ],
+          "tranPosition": [
+            -911.52826,
+            205.58943,
+            -542.96686
+          ]
+        },
+        {
+          "id": 29,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "挪德卡莱",
+          "areas": [
+            "月之高地",
+            "浮沤泊"
+          ],
+          "position": [
+            -2735.667,
+            223.9627,
+            -1599.099
+          ],
+          "tranPosition": [
+            -2751,
+            224.5,
+            -1596
+          ]
+        },
+        {
+          "id": 30,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "挪德卡莱",
+          "areas": [
+            "月之高地"
+          ],
+          "position": [
+            -323.0071,
+            207.4525,
+            -1922.382
+          ],
+          "tranPosition": [
+            -327.5283,
+            207.4525,
+            -1917.4686
+          ]
+        },
+        {
+          "id": 31,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "挪德卡莱",
+          "areas": [
+            "月之高地",
+            "努尔寂石阵列"
+          ],
+          "position": [
+            -357.16,
+            -59.34334,
+            -3565.381
+          ],
+          "tranPosition": [
+            -351.87506,
+            -59.42359,
+            -3573.1013
+          ]
+        },
+        {
+          "id": 32,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "挪德卡莱",
+          "areas": [
+            "月之暗面"
+          ],
+          "position": [
+            -646.1582,
+            -748.3265,
+            6676.561
+          ],
+          "tranPosition": [
+            -642.8653,
+            -748.6155,
+            6674.111
+          ]
+        },
+        {
+          "id": 33,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "挪德卡莱",
+          "areas": [
+            "月之暗面"
+          ],
+          "position": [
+            -621.4679,
+            -755.3699,
+            6767.785
+          ],
+          "tranPosition": [
+            -615.7046,
+            -755.1764,
+            6769.1265
+          ]
+        },
+        {
+          "id": 34,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "挪德卡莱",
+          "areas": [
+            "月荡海"
+          ],
+          "position": [
+            1068.517,
+            104.5394,
+            132.219
+          ],
+          "tranPosition": [
+            1063.242,
+            104.648,
+            134.231
+          ]
+        },
+        {
+          "id": 36,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "挪德卡莱",
+          "areas": [
+            "月之高地",
+            "星空生物捕捉站"
+          ],
+          "position": [
+            -684.03,
+            10314.49,
+            -1557.61
+          ],
+          "tranPosition": [
+            -674.352,
+            10320.92,
+            -1568.318
+          ]
+        },
+        {
+          "id": 37,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "挪德卡莱",
+          "areas": [
+            "月之高地",
+            "玛歌的温室"
+          ],
+          "position": [
+            -777.2683,
+            -377.7485,
+            -1799.307
+          ],
+          "tranPosition": [
+            -775.4494,
+            -377.30283,
+            -1799.2155
+          ]
+        },
+        {
+          "id": 39,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "挪德卡莱",
+          "areas": [
+            "月荡海"
+          ],
+          "position": [
+            1597.392,
+            93.827,
+            506.94
+          ],
+          "tranPosition": [
+            1592.443,
+            93.212,
+            505.604
+          ]
+        },
+        {
+          "id": 43,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "挪德卡莱",
+          "areas": [
+            "月荡海"
+          ],
+          "position": [
+            745.456,
+            72.26,
+            268.976
+          ],
+          "tranPosition": [
+            753.55444,
+            69.75343,
+            269.41953
+          ]
+        },
+        {
+          "id": 45,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "挪德卡莱",
+          "areas": [
+            "月之高地",
+            "乌吉恩圈"
+          ],
+          "position": [
+            -634.734,
+            184.156,
+            -1494.02
+          ],
+          "tranPosition": [
+            -628.464,
+            183.997,
+            -1489.801
+          ]
+        },
+        {
+          "id": 46,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "挪德卡莱",
+          "areas": [
+            "月之高地",
+            "乌吉恩圈"
+          ],
+          "position": [
+            -821.592,
+            298.431,
+            -1490.886
+          ],
+          "tranPosition": [
+            -814.779,
+            299.989,
+            -1495.4
+          ]
+        },
+        {
+          "id": 47,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "挪德卡莱",
+          "areas": [
+            "月之高地"
+          ],
+          "position": [
+            -1058.013,
+            205.95,
+            -1730.424
+          ],
+          "tranPosition": [
+            -1051.691,
+            206.018,
+            -1728.763
+          ]
+        },
+        {
+          "id": 48,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "挪德卡莱",
+          "areas": [
+            "月之高地",
+            "努尔寂石阵列"
+          ],
+          "position": [
+            -487.0964,
+            -77.26614,
+            -3936.214
+          ],
+          "tranPosition": [
+            -490.01013,
+            -77.21144,
+            -3933.8335
+          ]
+        },
+        {
+          "id": 49,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "挪德卡莱",
+          "areas": [
+            "月之高地"
+          ],
+          "position": [
+            -362.9645,
+            -1572.21,
+            -3949.309
+          ],
+          "tranPosition": [
+            -362.177,
+            -1572.1558,
+            -3955.8718
+          ]
+        },
+        {
+          "id": 50,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "挪德卡莱",
+          "areas": [
+            "月荡海"
+          ],
+          "position": [
+            2210.074,
+            38.8684,
+            116.4327
+          ],
+          "tranPosition": [
+            2214.442,
+            39.080933,
+            114.85799
+          ]
+        },
+        {
+          "id": 51,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "挪德卡莱",
+          "areas": [
+            "月之暗面"
+          ],
+          "position": [
+            -624.2809,
+            -728.6885,
+            6828.348
+          ],
+          "tranPosition": [
+            -617.45654,
+            -727.9049,
+            6830.457
+          ]
+        },
+        {
+          "id": 54,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "挪德卡莱",
+          "areas": [
+            "月之高地",
+            "望月者号"
+          ],
+          "position": [
+            291.8387,
+            9992.874,
+            -1092.138
+          ],
+          "tranPosition": [
+            287.3174,
+            9992.803,
+            -1093.5582
+          ]
+        },
+        {
+          "id": 55,
+          "type": "NodKraiMeetingPoint",
+          "name": "「幕形态黑体物质笼实验室」",
+          "country": "挪德卡莱",
+          "areas": [
+            "月荡海",
+            "幕形态黑体物质笼实验室"
+          ],
+          "position": [
+            546.3867,
+            3.859995,
+            -135.8397
+          ],
+          "tranPosition": [
+            560.48865,
+            4,
+            -126.30746
+          ]
+        },
+        {
+          "id": 56,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "挪德卡莱",
+          "areas": [
+            "月之高地",
+            "乌吉恩圈"
+          ],
+          "position": [
+            -505.22,
+            195.2837,
+            -1741.74
+          ],
+          "tranPosition": [
+            -507.42352,
+            195.295,
+            -1734.2859
+          ]
+        },
+        {
+          "id": 57,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "挪德卡莱",
+          "areas": [
+            "月之高地"
+          ],
+          "position": [
+            -2202.762,
+            157.9437,
+            -1130.512
+          ],
+          "tranPosition": [
+            -2196.6296,
+            158.14626,
+            -1126.7357
+          ]
+        },
+        {
+          "id": 58,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "挪德卡莱",
+          "areas": [
+            "月荡海"
+          ],
+          "position": [
+            2283.616,
+            172.3553,
+            45.93871
+          ],
+          "tranPosition": [
+            2284.5647,
+            170.52818,
+            39.064865
+          ]
+        },
+        {
+          "id": 62,
+          "type": "TeleportWaypoint",
+          "name": "传送锚点",
+          "country": "挪德卡莱",
+          "areas": [
+            "月荡海"
+          ],
+          "position": [
+            1063.09,
+            109.97,
+            -371.9971
+          ],
+          "tranPosition": [
+            1069.8236,
+            110.75565,
+            -374.26016
           ]
         }
       ]

@@ -4,15 +4,15 @@
                  xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
                  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
-                 xmlns:behavior="clr-namespace:BetterGenshinImpact.View.Behavior"
-                 Width="480"
-                 Height="240"
-                 MinWidth="400"
+                 xmlns:i18n="clr-namespace:BetterGenshinImpact.Service.I18n"
+                 Width="560"
+                 SizeToContent="Height"
+                 MinWidth="440"
                  MinHeight="200"
+                 MaxHeight="360"
                  ui:Design.Background="{DynamicResource ApplicationBackgroundBrush}"
                  ui:Design.Foreground="{DynamicResource TextFillColorPrimaryBrush}"
                  ExtendsContentIntoTitleBar="True"
-                 behavior:AutoTranslateInterceptor.EnableAutoTranslate="True"
                  FontFamily="{DynamicResource TextThemeFontFamily}"
                  ResizeMode="NoResize"
                  WindowStartupLocation="CenterOwner"
@@ -23,7 +23,7 @@
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
@@ -35,7 +35,7 @@
                      ShowMinimize="False" />
 
         <!-- 内容区域 -->
-        <Grid Grid.Row="1" Margin="24,12,24,12">
+        <Grid Grid.Row="1" Margin="24,16,24,8">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
@@ -47,29 +47,33 @@
                           Symbol="Info24"
                           FontSize="48"
                           Foreground="{DynamicResource SystemFillColorCautionBrush}"
-                          VerticalAlignment="Center"
-                          Margin="0,0,16,0" />
+                          VerticalAlignment="Top"
+                          Margin="0,4,16,0" />
 
             <!-- 消息内容 -->
-            <ui:TextBlock Grid.Column="1"
-                         x:Name="MessageTextBlock"
-                         TextAlignment="Left"
-                         TextWrapping="Wrap"
-                         FontSize="14"
-                         VerticalAlignment="Center"
-                         Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+            <ScrollViewer Grid.Column="1"
+                          MaxHeight="140"
+                          Padding="0,0,8,0"
+                          VerticalScrollBarVisibility="Auto">
+                <ui:TextBlock x:Name="MessageTextBlock"
+                              TextAlignment="Left"
+                              TextWrapping="Wrap"
+                              FontSize="14"
+                              VerticalAlignment="Top"
+                              Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+            </ScrollViewer>
         </Grid>
 
         <!-- 按钮区域 -->
         <StackPanel Grid.Row="2" 
                     x:Name="ButtonPanel"
                     Orientation="Horizontal"
-                    HorizontalAlignment="Center"
-                    Margin="24,0,24,24">
+                    HorizontalAlignment="Right"
+                    Margin="24,0,24,18">
 
             <!-- 主按钮 -->
             <ui:Button x:Name="PrimaryButton"
-                      Content="确定"
+                      Content="{i18n:T 确定}"
                       Appearance="Primary"
                       MinWidth="100"
                       Margin="0,0,8,0"
@@ -78,7 +82,7 @@
 
             <!-- 次要按钮 -->
             <ui:Button x:Name="SecondaryButton"
-                      Content="取消"
+                      Content="{i18n:T 取消}"
                       Appearance="Secondary"
                       MinWidth="100"
                       Margin="0,0,8,0"
@@ -87,7 +91,7 @@
 
             <!-- 关闭按钮 -->
             <ui:Button x:Name="CloseButton"
-                      Content="关闭"
+                      Content="{i18n:T 关闭}"
                       Appearance="Secondary"
                       MinWidth="100"
                       Visibility="Collapsed"

@@ -15,6 +15,7 @@ public class LimitedFile(string rootPath)
 {
     /// <summary>
     /// 读取指定文件夹内所有文件和文件夹的路径（非递归方式）。
+    /// 目录不存在时返回空数组
     /// </summary>
     /// <param name="folderPath">文件夹路径（相对于根目录）</param>
     /// <returns>文件夹内所有文件和文件夹的路径数组</returns>
@@ -23,19 +24,19 @@ public class LimitedFile(string rootPath)
         try
         {
             // 对传入的文件夹路径进行标准化
-            string normalizedFolderPath = NormalizePath(folderPath);
+            string fullPath = NormalizePath(folderPath);
 
-            // 确保目录存在
-            if (!Directory.Exists(normalizedFolderPath))
+            if (!Directory.Exists(fullPath))
             {
-                Directory.CreateDirectory(normalizedFolderPath);
+                TaskControl.Logger.LogError("ReadPathSync 目录不存在: {Path}", fullPath);
+                return Array.Empty<string>();
             }
 
             // 获取指定文件夹下的所有文件（非递归）
-            string[] files = Directory.GetFiles(normalizedFolderPath, "*", SearchOption.TopDirectoryOnly);
+            string[] files = Directory.GetFiles(fullPath, "*", SearchOption.TopDirectoryOnly);
 
             // 获取指定文件夹下的所有子文件夹（非递归）
-            string[] directories = Directory.GetDirectories(normalizedFolderPath, "*", SearchOption.TopDirectoryOnly);
+            string[] directories = Directory.GetDirectories(fullPath, "*", SearchOption.TopDirectoryOnly);
 
             // 合并文件和文件夹路径
             string[] combined = files.Concat(directories).ToArray();
@@ -45,9 +46,30 @@ public class LimitedFile(string rootPath)
         }
         catch (Exception ex)
         {
-            // 记录异常并返回空数组
             TaskControl.Logger.LogError("ReadPathSync 异常: {Message}", ex.Message);
             return Array.Empty<string>();
+        }
+    }
+
+    /// <summary>
+    /// 创建指定路径的目录，如果已存在则跳过
+    /// </summary>
+    /// <param name="folderPath">文件夹路径（相对于根目录）</param>
+    /// <returns>是否创建成功或目录已存在</returns>
+    public bool CreateDirectory(string folderPath)
+    {
+        try
+        {
+            // 对传入的文件夹路径进行标准化
+            string fullPath = NormalizePath(folderPath);
+            // 如果目录不存在，自动创建
+            if (!Directory.Exists(fullPath)){Directory.CreateDirectory(fullPath);}
+            return true;
+        }
+        catch (Exception ex)
+        {
+            TaskControl.Logger.LogError("CreateDir 异常: {Message}", ex.Message);
+            return false;
         }
     }
 
@@ -531,6 +553,52 @@ public class LimitedFile(string rootPath)
         catch (Exception ex)
         {
             TaskControl.Logger.LogError("RenamePathSync 异常: {Message}", ex.Message);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// 删除文件或文件夹（相对于根目录），文件夹为递归删除
+    /// </summary>
+    /// <param name="path">文件或文件夹路径（相对于根目录）</param>
+    /// <returns>是否删除成功</returns>
+    public bool DeletePathSync(string path)
+    {
+        try
+        {
+            // 标准化路径
+            path = NormalizePath(path);
+
+            // 禁止删除根目录本身
+            if (string.Equals(
+                    Path.TrimEndingDirectorySeparator(path),
+                    Path.TrimEndingDirectorySeparator(rootPath),
+                    StringComparison.OrdinalIgnoreCase
+            ))
+            {
+                TaskControl.Logger.LogError("DeletePathSync 异常: DeletePathSync 拒绝删除根目录 {Path}，这样你会消失的！", path);
+                return false;
+            }
+
+            // 文件夹递归删除
+            if (Directory.Exists(path))
+            {
+                Directory.Delete(path, true);
+                return true;
+            }
+
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+                return true;
+            }
+
+            TaskControl.Logger.LogError("DeletePathSync 异常: 路径不存在 {Path}", path);
+            return false;
+        }
+        catch (Exception ex)
+        {
+            TaskControl.Logger.LogError("DeletePathSync 异常: {Message}", ex.Message);
             return false;
         }
     }

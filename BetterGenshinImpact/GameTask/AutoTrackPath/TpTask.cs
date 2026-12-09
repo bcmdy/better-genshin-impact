@@ -1,7 +1,7 @@
-﻿using BetterGenshinImpact.Core.Recognition;
+using BetterGenshinImpact.Core.Input;
+using BetterGenshinImpact.Core.Recognition;
 using BetterGenshinImpact.Core.Recognition.OpenCv;
 using BetterGenshinImpact.Core.Script.Dependence;
-using BetterGenshinImpact.Core.Simulator;
 using BetterGenshinImpact.Core.Simulator.Extensions;
 using BetterGenshinImpact.GameTask.AutoGeniusInvokation.Exception;
 using BetterGenshinImpact.GameTask.AutoPathing;
@@ -19,12 +19,13 @@ using BetterGenshinImpact.GameTask.Model.Area;
 using BetterGenshinImpact.GameTask.QuickTeleport.Assets;
 using BetterGenshinImpact.Helpers;
 using BetterGenshinImpact.Helpers.Extensions;
-using Microsoft.Extensions.Localization;
+using Fischless.GameCapture;
+using BetterGenshinImpact.GameTask.I18n;
 using Microsoft.Extensions.Logging;
 using OpenCvSharp;
 using System;
+using System.Collections.Frozen;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using System.Threading;
@@ -39,7 +40,7 @@ namespace BetterGenshinImpact.GameTask.AutoTrackPath;
 /// </summary>
 public class TpTask
 {
-    private readonly QuickTeleportAssets _assets = QuickTeleportAssets.Instance;
+    private readonly QuickTeleportAssets _assets;
     private readonly Rect _captureRect = TaskContext.Instance().SystemInfo.ScaleMax1080PCaptureRect;
     private readonly double _zoomOutMax1080PRatio = TaskContext.Instance().SystemInfo.ZoomOutMax1080PRatio;
     private readonly TpConfig _tpConfig = TaskContext.Instance().Config.TpConfig;
@@ -47,27 +48,218 @@ public class TpTask
     private readonly BlessingOfTheWelkinMoonTask _blessingOfTheWelkinMoonTask = new();
 
     private readonly CancellationToken ct;
-    private readonly CultureInfo cultureInfo;
-    private readonly IStringLocalizer stringLocalizer;
+    private readonly string gameLanguage;
 
     /// <summary>
-    /// 直接通过缩放比例按钮计算放大按钮的Y坐标
+    /// 地区中文名（传送点数据中的 country、尘歌壶等）→ 游戏文本 key
     /// </summary>
-    private readonly int _zoomInButtonY = TaskContext.Instance().Config.TpConfig.ZoomStartY - 24; //  y-coordinate for zoom-in button  = _zoomStartY - 24
+    private static readonly FrozenDictionary<string, string> AreaNameGameTextKeys = new Dictionary<string, string>
+    {
+        ["蒙德"] = GameTextKeys.Map.Area.Mondstadt,
+        ["璃月"] = GameTextKeys.Map.Area.Liyue,
+        ["稻妻"] = GameTextKeys.Map.Area.Inazuma,
+        ["须弥"] = GameTextKeys.Map.Area.Sumeru,
+        ["枫丹"] = GameTextKeys.Map.Area.Fontaine,
+        ["纳塔"] = GameTextKeys.Map.Area.Natlan,
+        ["挪德卡莱"] = GameTextKeys.Map.Area.NodKrai,
+        ["至冬"] = GameTextKeys.Map.Area.Snezhnaya,
+        ["尘歌壶"] = GameTextKeys.Map.Area.SereniteaPot,
+    }.ToFrozenDictionary();
 
-    /// <summary>
-    /// 直接通过缩放比例按钮计算缩小按钮的Y坐标
-    /// </summary>
-    private readonly int _zoomOutButtonY = TaskContext.Instance().Config.TpConfig.ZoomEndY + 24; //  y-coordinate for zoom-out button = _zoomEndY + 24
+    private const double DefaultDisplayTpPointZoomLevel = 4.4; // 传送点显示时的默认地图比例
+    private const double MoonCanonDisplayTpPointZoomLevel = 3.0;
+    private const double TeleportMaxZoomLevel = 6.0;
+    private const double TeleportFinalZoomDistanceFactor = 36d;
+    private const double MinTeleportZoomLevel = 1.0;
+    private const int MaxMapZoomWheelBatchNotches = 16;
+    private const int MapZoomWheelSignForZoomLevelIncrease = -1;
+    private const int MapZoomWheelBurstIntervalMs = 15;
+    private const int MapZoomWheelMeasureMinDelayMs = 120;
+    private const double DefaultMapZoomLevelPerWheelNotch = 0.085;
+    private const double MapDragPixelsPerStep = 48d;
+    private const double MapDragFastStepRatio = 0.42d;
+    private const double MapDragFastDistanceRatio = 0.85d;
+    private const double MapClickSafeMargin = 35d;
+    private const double MapUiForbiddenAreaWidth = 360d;
+    private const double MapUiForbiddenAreaHeight = 430d;
+    private const double NearbyMapIconPatternMinSearchRadius = 120d;
+    private const double NearbyMapIconPatternMaxSearchRadius = 260d;
+    private const double NearbyMapIconPatternNeighborDistanceRatio = 1.3d;
+    private const double AbsoluteMapIconMaxCorrection = 60d;
+    private const double AbsoluteMapIconInlierRadius = 14d;
+    private const double AbsoluteMapIconOffsetBucketSize = 4d;
+    private const int AbsoluteMapIconMaxTranslationHypotheses = 64;
+    private const int AbsoluteMapIconCostScale = 1000;
+    private const int AbsoluteMapIconDummyCost = 1_000_000;
+    private const int AbsoluteMapIconInvalidCost = 10_000_000;
+    private const double AbsoluteMapClickBaseUncertainty = 16d;
+    private const double AbsoluteMapClickNeighborErrorRatio = 0.25d;
+    private const double NearbyMapIconTemplateThreshold = 0.65d;
+    private const int MapChooseCandidateClickRetryCount = 2;
+    private const double TeleportFinalZoomMinNeighborScreenDistance = 96d;
+    private const int TeleportClickableAreaRetryCount = 5;
+    private const int TeleportClickableAreaRetryDelayMs = 80;
+    private const int BigMapRectRetryIntervalMs = 150;
+    private const int TeleportTimeoutMs = 60_000;
+    private const double MapPositionRecognitionRecoveryZoomStep = 1.0;
+    private static string? s_lastSuccessfulTeleportMapName;
+    private double _mapZoomLevelPerWheelNotch = DefaultMapZoomLevelPerWheelNotch;
+    private Point2f? _lastAreaSwitchCenterPoint;
+    private string? _lastAreaSwitchCenterMapName;
 
-    private const double DisplayTpPointZoomLevel = 4.4; // 传送点显示的时候的地图比例
+    private sealed class MapChooseCandidate
+    {
+        public int Index { get; set; }
+        public required string IconFileName { get; init; }
+        public required string IconType { get; init; }
+        public required string Text { get; init; }
+        public required Rect IconRect { get; init; }
+        public required Rect TextRect { get; init; }
+        public required Rect ClickRect { get; init; }
+    }
+
+    private sealed class NearbyMapIcon
+    {
+        public required HashSet<string> IconTypes { get; init; }
+        public required Rect Rect { get; init; }
+        public required double CenterX { get; init; }
+        public required double CenterY { get; init; }
+        public required double DistanceToTarget { get; init; }
+    }
+
+    private sealed class ExpectedVisibleMapIcon
+    {
+        public required GiTpPosition Tp { get; init; }
+        public required double ScreenX { get; init; }
+        public required double ScreenY { get; init; }
+        public required HashSet<string> IconTypes { get; init; }
+    }
+
+    private sealed class AbsoluteMapIconPair
+    {
+        public required ExpectedVisibleMapIcon Expected { get; init; }
+        public required NearbyMapIcon Observed { get; init; }
+        public required double Error { get; init; }
+    }
+
+    private readonly record struct MapProjectionTransform(
+        double ScaleX,
+        double ScaleY,
+        double OffsetX,
+        double OffsetY)
+    {
+        public static MapProjectionTransform Identity => new(1d, 1d, 0d, 0d);
+
+        public (double X, double Y) Apply(double x, double y)
+        {
+            return (x * ScaleX + OffsetX, y * ScaleY + OffsetY);
+        }
+    }
+
+    private sealed class AbsoluteMapIconAlignment
+    {
+        public required MapProjectionTransform Transform { get; init; }
+        public required List<AbsoluteMapIconPair> Pairs { get; init; }
+        public required double MeanError { get; init; }
+    }
+
+    private readonly record struct AbsoluteMapClickCandidate(double ClickX, double ClickY);
+
+    private enum AbsoluteMapClickFailure
+    {
+        None,
+        OutsideClickableArea,
+        InsufficientPrecision,
+        NeighborSafetyDistance,
+    }
+
+    private sealed class TeleportPanelNotOpenedException(string message) : TpPointNotActivate(message)
+    {
+    }
+
+    private sealed class TeleportTargetContext
+    {
+        public required string MapName { get; init; }
+        public bool Force { get; init; }
+        public double RequestX { get; init; }
+        public double RequestY { get; init; }
+        public required GiTpPosition TargetTp { get; init; }
+        public required GiTpPosition NearTp { get; init; }
+        public double X { get; init; }
+        public double Y { get; init; }
+        public string? Country { get; init; }
+        public double DistanceToNear { get; init; }
+        public double FinalClickZoomLevel { get; init; }
+    }
+
+    private sealed class TeleportClickView
+    {
+        public required string MapName { get; init; }
+        public required Rect BigMapInAllMapRect { get; init; }
+        public double TargetX { get; init; }
+        public double TargetY { get; init; }
+        public double ClickX { get; init; }
+        public double ClickY { get; init; }
+        public double ZoomLevel { get; init; }
+        public double NearestNeighborScreenDistance { get; init; }
+        public double SearchRadius { get; init; }
+        public double RequiredVisibleRadius { get; init; }
+    }
+
+    private sealed class TeleportClickViewEvaluation
+    {
+        public TeleportClickView? View { get; init; }
+        public double RequiredVisibleRadius { get; init; }
+        public double ZoomLevel { get; init; }
+        public double ClickX { get; init; }
+        public double ClickY { get; init; }
+        public string FailureReason { get; init; } = "";
+
+        public bool IsReady => View != null;
+    }
+
+    private enum TeleportPanelResult
+    {
+        Waiting,    // 没传送按钮、也没有匹配候选：继续等
+        Confirmed,  // 已确认传送或已离开大地图
+        RetryPoint  // 未激活/标点/候选无效：需要重新点地图
+    }
+
+    private readonly record struct MapMoveState(
+        Point2f CenterPoint,
+        double XOffset,
+        double YOffset,
+        double MouseDeltaX,
+        double MouseDeltaY,
+        double MouseDistance)
+    {
+        public MapMoveState ScaleMouseDelta(double scale)
+        {
+            return this with
+            {
+                MouseDeltaX = MouseDeltaX * scale,
+                MouseDeltaY = MouseDeltaY * scale,
+                MouseDistance = MouseDistance * scale
+            };
+        }
+    }
 
     public TpTask(CancellationToken ct)
     {
         this.ct = ct;
+        _assets = QuickTeleportAssets.Get(_captureRect.Width, _captureRect.Height);
         TpTaskParam param = new TpTaskParam();
-        this.cultureInfo = param.GameCultureInfo;
-        this.stringLocalizer = param.StringLocalizer;
+        this.gameLanguage = param.GameCultureInfo.Name;
+    }
+
+    private static RecognitionObject GetQuickTeleportRecognitionObject(string objectName)
+    {
+        return RecognitionAssets.Get("QuickTeleport", objectName);
+    }
+
+    private static RecognitionObject GetQuickTeleportRecognitionObject(string objectName, Region region)
+    {
+        return RecognitionAssets.Get("QuickTeleport", objectName, region);
     }
 
     /// <summary>
@@ -76,20 +268,6 @@ public class TpTask
     public async Task TpToStatueOfTheSeven()
     {
         await CheckInBigMapUi();
-
-        // 提前调整至恰当的缩放以更快的传送
-        if (_tpConfig.MapZoomEnabled)
-        {
-            double currentZoomLevel = GetBigMapZoomLevel(CaptureToRectArea());
-            if (currentZoomLevel > DisplayTpPointZoomLevel)
-            {
-                await AdjustMapZoomLevel(currentZoomLevel, DisplayTpPointZoomLevel);
-            }
-            else if (currentZoomLevel < 3)
-            {
-                await AdjustMapZoomLevel(currentZoomLevel, 3);
-            }
-        }
 
         string? country = _tpConfig.ReviveStatueOfTheSevenCountry;
         string? area = _tpConfig.ReviveStatueOfTheSevenArea;
@@ -121,7 +299,7 @@ public class TpTask
             };
             var waypointForTrack = new WaypointForTrack(waypoint, nameof(MapTypes.Teyvat), _mapMatchingMethod);
             await new PathExecutor(ct).MoveTo(waypointForTrack);
-            Simulation.SendInput.SimulateAction(GIActions.Drop);
+            InputHub.Foreground.SimulateAction(GIActions.Drop);
         }
 
         await Delay((int)(_tpConfig.HpRestoreDuration * 1000), ct);
@@ -164,7 +342,7 @@ public class TpTask
     {
         GiTpPosition? nearestGiTpPosition = null;
         double minDistance = double.MaxValue;
-        foreach (var (_, goddessPosition) in MapLazyAssets.Instance.GoddessPositions)
+        foreach (var (_, goddessPosition) in MapLazyAssets.Get().GoddessPositions)
         {
             var distance = Math.Sqrt(Math.Pow(goddessPosition.X - x, 2) + Math.Pow(goddessPosition.Y - y, 2));
             if (distance < minDistance)
@@ -182,28 +360,26 @@ public class TpTask
     ///释放所有按键，并打开大地图界面
     /// </summary>
     /// <param name="retryCount">重试次数</param>
-    public async Task OpenBigMapUi(int retryCount = 3)
+    public async Task OpenBigMapUi(int retryCount = 3, string? mapName = null)
     {
         for (var i = 0; i < retryCount; i++)
         {
             try
             {
                 // 打开地图前释放所有按键
-                Simulation.ReleaseAllKey();
-                await Delay(20, ct);
-                await CheckInBigMapUi();
+                InputHub.ReleaseAll();
+                await Delay(GetTeleportOperationDelay(20), ct);
+                await CheckInBigMapUi(mapName);
                 return;
             }
-            catch (Exception e) when (e is NormalEndException || e is TaskCanceledException)
+            catch (Exception e) when (IsTaskStopException(e))
             {
                 throw;
             }
-            catch (Exception e)
+            catch (Exception)
             {
                 if (retryCount > 1)
                 {
-                    Logger.LogError("打开大地图失败，重试 {I} 次", i + 1);
-                    Logger.LogDebug(e, "打开大地图失败，重试 {I} 次", i + 1);
                     await _blessingOfTheWelkinMoonTask.Start(ct);
                 }
 
@@ -222,163 +398,756 @@ public class TpTask
     /// <param name="tpY"></param>
     /// <param name="mapName">独立地图名称</param>
     /// <param name="force">强制以当前的tpX,tpY坐标进行自动传送</param>
-    private async Task<(double, double)> TpOnce(double tpX, double tpY, string mapName = "Teyvat", bool force = false)
+    private async Task<(double, double)> TpOnce(
+        double tpX,
+        double tpY,
+        string mapName = "Teyvat",
+        bool force = false)
     {
-        // 1. 确认在地图界面
-        await OpenBigMapUi(1);
-        // 2. 传送前的计算准备
-        // 获取离目标传送点最近的两个传送点，按距离排序
+        ClearRememberedAreaSwitchCenterPoint();
+
+        // 1. 确认在地图界面，并在传送入口统一切回地表图层
+        await OpenBigMapUi(1, mapName);
+        await SwitchToGroundMapLayerIfNeeded();
+
+        var target = ResolveTeleportTarget(tpX, tpY, mapName, force);
+        LogTeleportTarget(target);
+        await SwitchToTeleportTargetMap(target);
+
+        var clickView = await PrepareTeleportClickView(target);
+        var fallbackCandidate = ClickTeleportTargetMapPoint(target, clickView);
+        await ClickTpPointAfterMapPointSelected(target, fallbackCandidate);
+        await WaitForTeleportCompletion();
+
+        s_lastSuccessfulTeleportMapName = target.MapName;
+        return (target.X, target.Y);
+    }
+
+    private TeleportTargetContext ResolveTeleportTarget(double tpX, double tpY, string mapName, bool force)
+    {
         var nTpPoints = GetNearestNTpPoints(tpX, tpY, mapName, 2);
-        // 获取最近的传送点与区域
-        var (x, y, country) = force ? (tpX, tpY, null) : (nTpPoints[0].X, nTpPoints[0].Y, nTpPoints[0].Country);
-        var disBetweenTpPoints = Math.Sqrt(Math.Pow(nTpPoints[0].X - nTpPoints[1].X, 2) +
-                                           Math.Pow(nTpPoints[0].Y - nTpPoints[1].Y, 2));
-        // 确保不会点错传送点的最小缩放，保证至少为 1.0
-        var minZoomLevel = Math.Max(disBetweenTpPoints / 20, 1.0);
-        // 切换地区
-        if (mapName == MapTypes.Teyvat.ToString())
+        var targetTp = nTpPoints[0];
+        var nearTp = nTpPoints[1];
+        var (x, y, country) = force ? (tpX, tpY, null) : (targetTp.X, targetTp.Y, targetTp.Country);
+        var distanceToNear = Math.Sqrt(Math.Pow(targetTp.X - nearTp.X, 2) + Math.Pow(targetTp.Y - nearTp.Y, 2));
+
+        return new TeleportTargetContext
         {
-            // 计算传送点位置离哪张地图切换后的中心点最近，切换到该地图
-            await SwitchRecentlyCountryMap(x, y, country);
+            MapName = mapName,
+            Force = force,
+            RequestX = tpX,
+            RequestY = tpY,
+            TargetTp = targetTp,
+            NearTp = nearTp,
+            X = x,
+            Y = y,
+            Country = country,
+            DistanceToNear = distanceToNear,
+            FinalClickZoomLevel = GetTeleportFinalClickZoomLevel(distanceToNear, mapName),
+        };
+    }
+
+    private static void LogTeleportTarget(TeleportTargetContext target)
+    {
+        Logger.LogInformation(
+            "开始传送：{Target}",
+            GetTeleportTargetLogText(target));
+    }
+
+    private static string GetTeleportTargetLogText(TeleportTargetContext target)
+    {
+        var tp = target.TargetTp;
+        var parts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(tp.Country))
+        {
+            parts.Add(tp.Country);
+        }
+
+        parts.AddRange(tp.Areas.Where(area => !string.IsNullOrWhiteSpace(area)));
+        var location = parts.Count > 0
+            ? string.Join(" / ", parts.Distinct())
+            : GetMapDisplayName(target.MapName);
+        var pointName = GetTeleportPointDisplayName(tp);
+        var text = $"{location} - {pointName}";
+        return text;
+    }
+
+    private static string GetTeleportPointDisplayName(GiTpPosition tp)
+    {
+        var typeName = GetTeleportTypeDisplayName(tp.Type);
+        var name = tp.Name?.Trim();
+        if (string.IsNullOrWhiteSpace(name) || string.Equals(name, typeName, StringComparison.Ordinal))
+        {
+            return typeName;
+        }
+
+        return $"{typeName}「{name}」";
+    }
+
+    private static string GetTeleportTypeDisplayName(string? type)
+    {
+        return type switch
+        {
+            "TeleportWaypoint" => "传送锚点",
+            "Goddess" => "七天神像",
+            "OneTimeDomain" => "一次性秘境",
+            "BlessDomain" => "祝圣秘境",
+            "ForgeryDomain" => "炼武秘境",
+            "MasteryDomain" => "精通秘境",
+            "TrounceDomain" => "征讨领域",
+            "NatlanObsidianTotemPole" => "曜石图腾柱",
+            "NodKraiMeetingPoint" => "挪德卡莱集会所",
+            "SnezhnayaMeetingPoint" => "至冬聚所",
+            "Novokitezhgrad" => "新基捷城",
+            "Train" => "列车",
+            "TheCatsTail" => "猫尾酒馆",
+            "StygianOnslaught" => "幽境危战",
+            "Other" => "特殊点位",
+            null or "" => "传送点",
+            _ => type
+        };
+    }
+
+    private static string GetMapDisplayName(string mapName)
+    {
+        return MapTypesExtensions.ParseFromName(mapName).GetDescription();
+    }
+
+    private async Task SwitchToTeleportTargetMap(TeleportTargetContext target)
+    {
+        if (target.MapName == MapTypes.Teyvat.ToString())
+        {
+            if (!string.IsNullOrWhiteSpace(target.Country) && ShouldForceSwitchFromIndependentMapToTeyvat())
+            {
+                await SwitchArea(target.Country);
+                return;
+            }
+
+            await SwitchRecentlyCountryMap(target.X, target.Y, target.Country);
         }
         else
         {
-            // 直接切换地区
-            await SwitchArea(MapTypesExtensions.ParseFromName(mapName).GetDescription());
+            var areaName = MapTypesExtensions.ParseFromName(target.MapName).GetDescription();
+            // 独立地图（远古圣山、层岩等）：上次成功传送已在该图时跳过，避免同图连续传送反复打开区域列表
+            if (string.Equals(s_lastSuccessfulTeleportMapName, target.MapName, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            await SwitchArea(areaName);
         }
-        await Delay(50, ct);
+    }
 
+    private static bool ShouldForceSwitchFromIndependentMapToTeyvat()
+    {
+        return !string.IsNullOrEmpty(s_lastSuccessfulTeleportMapName) &&
+               !string.Equals(s_lastSuccessfulTeleportMapName, MapTypes.Teyvat.ToString(), StringComparison.Ordinal);
+    }
 
-        // 3. 调整初始缩放等级，避免识别中心点失败
-        var zoomLevel = GetBigMapZoomLevel(CaptureToRectArea());
-        if (_tpConfig.MapZoomEnabled)
+    private async Task<TeleportClickView> PrepareTeleportClickView(TeleportTargetContext target)
+    {
+        return await PrepareTeleportClickView(
+            target.MapName,
+            target.TargetTp,
+            target.X,
+            target.Y,
+            target.FinalClickZoomLevel);
+    }
+
+    private async Task<TeleportClickView> PrepareTeleportClickView(
+        string mapName,
+        GiTpPosition? targetTp,
+        double targetX,
+        double targetY,
+        double finalZoomLevel)
+    {
+        var moveZoomAdjusted = false;
+        var stopAtDisplayZoomLevel = false;
+        TeleportClickViewEvaluation? lastEvaluation = null;
+        for (var retryCount = 0; retryCount <= TeleportClickableAreaRetryCount; retryCount++)
         {
-            /* 动态调整缩放逻辑：
-                1. 如果当前缩放大于显示传送点级别 -> 缩小
-                2. 如果小于配置的最小级别 -> 放大 */
-            if (zoomLevel > DisplayTpPointZoomLevel + _tpConfig.PrecisionThreshold)
+            var evaluation = EvaluateTeleportClickView(mapName, targetTp, targetX, targetY);
+            lastEvaluation = evaluation;
+            if (evaluation.View != null)
             {
-                await AdjustMapZoomLevel(zoomLevel, DisplayTpPointZoomLevel);
-                zoomLevel = DisplayTpPointZoomLevel;
-                Logger.LogInformation("当前缩放等级过大，调整为 {zoomLevel:0.00}", DisplayTpPointZoomLevel);
+                var targetFinalZoomLevel = ClampTeleportFinalZoomLevel(finalZoomLevel, mapName);
+                if (stopAtDisplayZoomLevel || !ShouldAdjustTeleportFinalZoom(evaluation.View, targetFinalZoomLevel))
+                {
+                    return evaluation.View;
+                }
+
+                if (!IsTeleportClickViewSafeAfterZoom(evaluation.View, targetFinalZoomLevel))
+                {
+                    await MoveTeleportTargetTowardZoomCenter(evaluation.View);
+                    await Delay(TeleportClickableAreaRetryDelayMs, ct);
+                    continue;
+                }
+
+                var adjustedZoomLevel = await AdjustTeleportZoomLevelTo(targetFinalZoomLevel);
+                if (!IsZoomCloseEnough(adjustedZoomLevel, targetFinalZoomLevel))
+                {
+                    if (!IsTeleportPointDisplayZoomLevelReached(adjustedZoomLevel, mapName))
+                    {
+                        var displayTpPointZoomLevel = GetDisplayTpPointZoomLevel(mapName);
+                        Logger.LogWarning(
+                            "地图缩放未到传送点显示级别，已跳过点击：zoom={ZoomLevel:0.00} required<={RequiredZoomLevel:0.00}",
+                            adjustedZoomLevel,
+                            displayTpPointZoomLevel);
+                        throw new TpPointNotActivate("地图缩放未到传送点显示级别");
+                    }
+
+                    stopAtDisplayZoomLevel = true;
+                }
+
+                continue;
             }
-            else if (zoomLevel < _tpConfig.MinZoomLevel - _tpConfig.PrecisionThreshold)
+
+
+            if (retryCount >= TeleportClickableAreaRetryCount)
             {
-                await AdjustMapZoomLevel(zoomLevel, _tpConfig.MinZoomLevel);
-                zoomLevel = _tpConfig.MinZoomLevel;
-                Logger.LogInformation("当前缩放等级过小，调整为 {zoomLevel:0.00}", _tpConfig.MinZoomLevel);
+                Logger.LogWarning(
+                    "目标传送点未移动到可点击区域，传送失败：click=({ClickX:0.0},{ClickY:0.0}) radius={Radius:0.0} zoom={ZoomLevel:0.00} reason={Reason}",
+                    lastEvaluation?.ClickX ?? 0,
+                    lastEvaluation?.ClickY ?? 0,
+                    lastEvaluation?.RequiredVisibleRadius ?? 0,
+                    lastEvaluation?.ZoomLevel ?? GetCurrentBigMapZoomLevel(),
+                    lastEvaluation?.FailureReason ?? "未知");
+                throw new Exception("目标传送点位于不可点击区域，传送失败");
             }
+
+            if (!moveZoomAdjusted)
+            {
+                moveZoomAdjusted = true;
+                if (await AdjustInitialTeleportMoveZoomLevel(mapName, targetX, targetY))
+                {
+                    continue;
+                }
+            }
+
+            await MoveMapToTeleportClickArea(targetX, targetY, mapName, evaluation.RequiredVisibleRadius);
+            await Delay(TeleportClickableAreaRetryDelayMs, ct);
         }
 
-        // 4. zoomLevel不满足条件，强制进行一次 MoveMapTo，避免传送点相近导致误点
-        if (zoomLevel > minZoomLevel)
-        {
-            if (_tpConfig.MapZoomEnabled)
-            {
-                Logger.LogInformation("目标传送点有相近传送点，到目标传送点附近将缩放到{zoomLevel:0.00}", minZoomLevel);
-                await MoveMapTo(x, y, mapName, minZoomLevel);
-                await Delay(300, ct); // 等待地图移动完成
-            }
-            else
-            {
-                Logger.LogInformation("目标传送点有相近传送点，可能传送失败。如果失败请到设置-大地图地图传送设置开启地图缩放");
-                // TODO 部分无法区分点位强制缩放，即使没有zoomEnabled。
-            }
-        }
+        throw new Exception("目标传送点位于不可点击区域，传送失败");
+    }
 
-        // 5. 判断传送点是否在当前界面，若否则移动地图
-        var bigMapInAllMapRect = GetBigMapRect(mapName);
-        var retryCount = 0;
-        do
+    private TeleportClickViewEvaluation EvaluateTeleportClickView(
+        string mapName,
+        GiTpPosition? targetTp,
+        double targetX,
+        double targetY)
+    {
+        var zoomLevel = GetCurrentBigMapZoomLevel();
+        Rect bigMapInAllMapRect;
+        try
         {
-            if (IsPointInBigMapWindow(mapName, bigMapInAllMapRect, x, y)) break;
-            if (retryCount++ >= 5) // 防止死循环
-            {
-                Logger.LogWarning("多次尝试未移动到目标传送点，传送失败");
-                throw new Exception("多次尝试未移动到目标传送点，传送失败");
-            }
-
-            Logger.LogInformation("传送点不在当前大地图范围内，重新调整地图位置");
-            await MoveMapTo(x, y, mapName);
-            await Delay(300, ct);
             bigMapInAllMapRect = GetBigMapRect(mapName);
-        } while (true);
+        }
+        catch
+        {
+            return new TeleportClickViewEvaluation
+            {
+                ZoomLevel = zoomLevel,
+                FailureReason = "大地图范围识别失败"
+            };
+        }
 
-        // 6. 计算传送点位置并点击
-        // Debug.WriteLine($"({x},{y}) 在 {bigMapInAllMapRect} 内，计算它在窗体内的位置");
-        // 注意这个坐标的原点是中心区域某个点，所以要转换一下点击坐标（点击坐标是左上角为原点的坐标系），不能只是缩放
-        var (clickX, clickY) = ConvertToGameRegionPosition(mapName, bigMapInAllMapRect, x, y);
-        Logger.LogInformation("点击传送点");
-        CaptureToRectArea().ClickTo((int)clickX, (int)clickY);
+        var (clickX, clickY) = ConvertToGameRegionPosition(mapName, bigMapInAllMapRect, targetX, targetY);
+        var nearestNeighborScreenDistance = GetNearestNeighborScreenDistance(
+            mapName,
+            bigMapInAllMapRect,
+            targetTp,
+            targetX,
+            targetY,
+            clickX,
+            clickY);
+        var searchRadius = GetNearbyMapIconPatternSearchRadius(nearestNeighborScreenDistance);
+        var requiredVisibleRadius = GetTeleportClickRequiredVisibleRadius(nearestNeighborScreenDistance, searchRadius);
+        if (!bigMapInAllMapRect.Contains(targetX, targetY))
+        {
+            return new TeleportClickViewEvaluation
+            {
+                RequiredVisibleRadius = requiredVisibleRadius,
+                ZoomLevel = zoomLevel,
+                ClickX = clickX,
+                ClickY = clickY,
+                FailureReason = "目标不在当前地图视野"
+            };
+        }
 
-        // 7. 触发一次快速传送功能
-        await Delay(500, ct);
-        await ClickTpPoint(CaptureToRectArea());
+        if (!IsGameRegionPointInClickableArea(clickX, clickY, requiredVisibleRadius))
+        {
+            return new TeleportClickViewEvaluation
+            {
+                RequiredVisibleRadius = requiredVisibleRadius,
+                ZoomLevel = zoomLevel,
+                ClickX = clickX,
+                ClickY = clickY,
+                FailureReason = "目标位于不可点击区域"
+            };
+        }
 
-        // 8. 等待传送完成
-        await WaitForTeleportCompletion(50, 1200);
-        return (x, y);
+        return new TeleportClickViewEvaluation
+        {
+            View = new TeleportClickView
+            {
+                MapName = mapName,
+                BigMapInAllMapRect = bigMapInAllMapRect,
+                TargetX = targetX,
+                TargetY = targetY,
+                ClickX = clickX,
+                ClickY = clickY,
+                ZoomLevel = zoomLevel,
+                NearestNeighborScreenDistance = nearestNeighborScreenDistance,
+                SearchRadius = searchRadius,
+                RequiredVisibleRadius = requiredVisibleRadius,
+            },
+            RequiredVisibleRadius = requiredVisibleRadius,
+            ZoomLevel = zoomLevel,
+            ClickX = clickX,
+            ClickY = clickY,
+        };
+    }
+
+    private bool ShouldAdjustTeleportFinalZoom(TeleportClickView clickView, double targetZoomLevel)
+    {
+        if (!_tpConfig.MapZoomEnabled)
+        {
+            return false;
+        }
+
+        if (!IsTeleportPointDisplayZoomLevelReached(clickView.ZoomLevel, clickView.MapName))
+        {
+            return true;
+        }
+
+        if (!IsFinite(clickView.NearestNeighborScreenDistance) || clickView.NearestNeighborScreenDistance <= 0)
+        {
+            return false;
+        }
+
+        var minNeighborScreenDistance = TeleportFinalZoomMinNeighborScreenDistance * _zoomOutMax1080PRatio;
+        if (clickView.NearestNeighborScreenDistance >= minNeighborScreenDistance)
+        {
+            return false;
+        }
+
+        if (clickView.ZoomLevel <= targetZoomLevel + _tpConfig.PrecisionThreshold)
+        {
+            return false;
+        }
+
+        return !IsZoomCloseEnough(clickView.ZoomLevel, targetZoomLevel);
+    }
+
+    private bool IsTeleportPointDisplayZoomLevelReached(double zoomLevel, string mapName)
+    {
+        return IsFinite(zoomLevel) &&
+               zoomLevel <= GetDisplayTpPointZoomLevel(mapName) + _tpConfig.PrecisionThreshold;
+    }
+
+    private bool IsTeleportClickViewSafeAfterZoom(TeleportClickView clickView, double targetZoomLevel)
+    {
+        var (predictedClickX, predictedClickY) = PredictTeleportClickPositionAfterZoom(clickView, targetZoomLevel);
+        var predictedRequiredVisibleRadius = GetTeleportRequiredVisibleRadiusAfterZoom(clickView, targetZoomLevel);
+        return IsGameRegionPointInClickableArea(predictedClickX, predictedClickY, predictedRequiredVisibleRadius);
+    }
+
+    private (double ClickX, double ClickY) PredictTeleportClickPositionAfterZoom(TeleportClickView clickView, double targetZoomLevel)
+    {
+        if (!IsFinite(clickView.ZoomLevel) || !IsFinite(targetZoomLevel) || targetZoomLevel <= 0)
+        {
+            return (clickView.ClickX, clickView.ClickY);
+        }
+
+        var scale = clickView.ZoomLevel / targetZoomLevel;
+        var centerX = _captureRect.Width / 2d;
+        var centerY = _captureRect.Height / 2d;
+        return (
+            centerX + (clickView.ClickX - centerX) * scale,
+            centerY + (clickView.ClickY - centerY) * scale);
+    }
+
+    private double GetTeleportRequiredVisibleRadiusAfterZoom(TeleportClickView clickView, double targetZoomLevel)
+    {
+        if (!IsFinite(clickView.ZoomLevel) ||
+            !IsFinite(targetZoomLevel) ||
+            targetZoomLevel <= 0 ||
+            !IsFinite(clickView.NearestNeighborScreenDistance) ||
+            clickView.NearestNeighborScreenDistance <= 0)
+        {
+            return clickView.RequiredVisibleRadius;
+        }
+
+        var scale = clickView.ZoomLevel / targetZoomLevel;
+        var predictedNeighborScreenDistance = clickView.NearestNeighborScreenDistance * scale;
+        var predictedSearchRadius = GetNearbyMapIconPatternSearchRadius(predictedNeighborScreenDistance);
+        return GetTeleportClickRequiredVisibleRadius(predictedNeighborScreenDistance, predictedSearchRadius);
+    }
+
+    private async Task MoveTeleportTargetTowardZoomCenter(TeleportClickView clickView)
+    {
+        var centerX = _captureRect.Width / 2d;
+        var centerY = _captureRect.Height / 2d;
+        var moveMouseX = (int)Math.Round(centerX - clickView.ClickX);
+        var moveMouseY = (int)Math.Round(centerY - clickView.ClickY);
+        if (Math.Abs(moveMouseX) < 3 && Math.Abs(moveMouseY) < 3)
+        {
+            return;
+        }
+
+        await MouseMoveMap(
+            GetDisplayScaleAdjustedMouseDelta(moveMouseX),
+            GetDisplayScaleAdjustedMouseDelta(moveMouseY));
+    }
+
+    private async Task<bool> AdjustInitialTeleportMoveZoomLevel(string mapName, double targetX, double targetY)
+    {
+        if (!_tpConfig.MapZoomEnabled)
+        {
+            return false;
+        }
+
+        var currentZoomLevel = GetCurrentBigMapZoomLevel();
+        MapMoveState moveState;
+        if (TryGetRememberedAreaSwitchCenterPoint(mapName, out var rememberedCenterPoint))
+        {
+            moveState = GetMoveMapState(rememberedCenterPoint, targetX, targetY, currentZoomLevel);
+        }
+        else if (!TryGetRecognizedMoveMapState(
+                     mapName,
+                     targetX,
+                     targetY,
+                     currentZoomLevel,
+                     out moveState))
+        {
+            return false;
+        }
+
+        var targetZoomLevel = GetInitialTeleportMoveZoomLevel(currentZoomLevel, moveState.MouseDistance);
+        if (IsZoomCloseEnough(currentZoomLevel, targetZoomLevel))
+        {
+            return false;
+        }
+
+        await AdjustMapZoomLevel(currentZoomLevel, targetZoomLevel);
+        return true;
+    }
+
+    private double GetInitialTeleportMoveZoomLevel(double currentZoomLevel, double moveMouseDistance)
+    {
+        if (!IsFinite(moveMouseDistance) || moveMouseDistance <= _tpConfig.MapZoomOutDistance)
+        {
+            return currentZoomLevel;
+        }
+
+        var targetZoomLevel = currentZoomLevel * moveMouseDistance / _tpConfig.MapZoomOutDistance;
+        return ClampTeleportZoomLevel(targetZoomLevel);
+    }
+
+    private async Task<double> AdjustTeleportZoomLevelTo(double targetZoomLevel)
+    {
+        var currentZoomLevel = GetCurrentBigMapZoomLevel();
+        if (!_tpConfig.MapZoomEnabled)
+        {
+            return currentZoomLevel;
+        }
+
+        await AdjustMapZoomLevel(currentZoomLevel, targetZoomLevel);
+        return GetCurrentBigMapZoomLevel();
+    }
+
+    private AbsoluteMapClickCandidate? ClickTeleportTargetMapPoint(
+        TeleportTargetContext target,
+        TeleportClickView clickView)
+    {
+
+        using var clickCapture = CaptureToRectArea();
+        if (TryGetAbsoluteTeleportClickPosition(
+                clickCapture,
+                target,
+                clickView,
+                out var clickX,
+                out var clickY,
+                out var failureReason,
+                out var failure))
+        {
+            clickCapture.ClickTo(clickX, clickY);
+            return null;
+        }
+
+        // 校正点与邻近传送点的距离不足以安全区分时，先尝试未经校正的原始点。
+        // 若面板未出现，调用方会在不移动地图的前提下回退到本次已算出的候选校正点。
+        if (failure == AbsoluteMapClickFailure.NeighborSafetyDistance)
+        {
+            clickCapture.ClickTo(clickView.ClickX, clickView.ClickY);
+            return new AbsoluteMapClickCandidate(clickX, clickY);
+        }
+
+        Logger.LogWarning("目标传送点绝对坐标定位失败：{Reason}", failureReason);
+        throw new TpPointNotActivate(failureReason);
+    }
+
+    private double GetTeleportFinalClickZoomLevel(double nearestTpDistance, string mapName)
+    {
+        var targetZoomLevel = Math.Max(nearestTpDistance / TeleportFinalZoomDistanceFactor, MinTeleportZoomLevel);
+        return ClampTeleportFinalZoomLevel(targetZoomLevel, mapName);
+    }
+
+    private double GetTeleportTravelZoomLevel()
+    {
+        return GetTeleportMaxZoomLevel();
+    }
+
+    private static double GetTeleportMaxZoomLevel()
+    {
+        return TeleportMaxZoomLevel;
+    }
+
+    private double ClampTeleportZoomLevel(double zoomLevel)
+    {
+        return Math.Clamp(zoomLevel, MinTeleportZoomLevel, GetTeleportMaxZoomLevel());
+    }
+
+    private static double ClampTeleportFinalZoomLevel(double zoomLevel, string mapName)
+    {
+        return Math.Clamp(zoomLevel, MinTeleportZoomLevel, GetDisplayTpPointZoomLevel(mapName));
+    }
+
+    private double GetCurrentBigMapZoomLevel()
+    {
+        using var capture = CaptureToRectArea();
+        return GetBigMapZoomLevel(capture);
+    }
+
+    private async Task ClickTpPointAfterMapPointSelected(
+        TeleportTargetContext target,
+        AbsoluteMapClickCandidate? fallbackCandidate)
+    {
+        // 点完地图后等右侧面板：传送按钮、候选列表，或未激活点/标点详情。
+        if (await WaitForTeleportPanelAndConfirm(target.TargetTp))
+        {
+            return;
+        }
+
+        if (fallbackCandidate is { } candidate)
+        {
+            // 原始点和候选点不同，允许回退一次；不再重新计算并重复点击同一点。
+            ClickAbsoluteMapCandidate(candidate);
+            if (await WaitForTeleportPanelAndConfirm(target.TargetTp))
+            {
+                return;
+            }
+
+        }
+
+        // 面板始终未出现：点空，或点到未激活点/标点且未弹出可交互面板。
+        throw new TeleportPanelNotOpenedException("点击传送点后未出现交互面板，可能是传送点未激活");
+    }
+
+    private async Task<bool> WaitForTeleportPanelAndConfirm(GiTpPosition? targetTp)
+    {
+        var configuredDelay = TaskContext.Instance().Config.QuickTeleportConfig.WaitTeleportPanelDelay;
+        var configuredWait = Math.Clamp(configuredDelay <= 0 ? 50 : configuredDelay, 50, 300);
+        var maxAttemptCount = (int)Math.Ceiling(Math.Max(900, configuredWait * 18) / 80d);
+
+        // 地图点选后，先给右侧传送面板一点弹出时间，再开始检查传送按钮 / 候选列表。
+        var initialDelayMs = Math.Max(200, Math.Clamp(configuredDelay, 0, 500));
+        if (initialDelayMs > 0)
+        {
+            await Delay(initialDelayMs, ct);
+        }
+
+        for (var attempt = 0; attempt < maxAttemptCount; attempt++)
+        {
+            using var teleportCapture = CaptureToRectArea();
+            var result = await HandleTeleportPanel(teleportCapture, targetTp);
+            switch (result)
+            {
+                case TeleportPanelResult.Confirmed:
+                    return true;
+                case TeleportPanelResult.RetryPoint:
+                    // 点到未激活点/标点，或候选点击未生效，交给调用方换点。
+                    return false;
+                case TeleportPanelResult.Waiting:
+                    // 本帧既没有传送按钮也没有有效候选，继续轮询。
+                    break;
+            }
+
+            if (attempt + 1 < maxAttemptCount)
+            {
+                await Delay(80, ct);
+            }
+        }
+
+        return false;
+    }
+
+    private void ClickAbsoluteMapCandidate(AbsoluteMapClickCandidate candidate)
+    {
+        using var clickCapture = CaptureToRectArea();
+        clickCapture.ClickTo(candidate.ClickX, candidate.ClickY);
+    }
+
+    private double GetNearestNeighborScreenDistance(
+        string mapName,
+        Rect bigMapInAllMapRect,
+        GiTpPosition? targetTp,
+        double targetX,
+        double targetY,
+        double targetClickX,
+        double targetClickY)
+    {
+        if (targetTp == null || !MapLazyAssets.Get().ScenesDic.TryGetValue(mapName, out var scene))
+        {
+            return double.NaN;
+        }
+
+        var nearestNeighbor = scene.Points
+            .Where(tp => !string.Equals(tp.Id, targetTp.Id, StringComparison.Ordinal))
+            .OrderBy(tp => Math.Pow(tp.X - targetX, 2) + Math.Pow(tp.Y - targetY, 2))
+            .FirstOrDefault();
+        if (nearestNeighbor == null)
+        {
+            return double.NaN;
+        }
+
+        var (nearClickX, nearClickY) = ConvertToGameRegionPosition(mapName, bigMapInAllMapRect, nearestNeighbor.X, nearestNeighbor.Y);
+        return GetDistance(targetClickX, targetClickY, nearClickX, nearClickY);
     }
 
     /// <summary>
     ///     检查传送是否完成，未完成则等待
     /// </summary>
-    /// <param name="maxAttempts">最大检查延时的次数</param>
-    /// <param name="delayMs">如果未完成加载，检查加载页面的延时。</param>
-    private async Task WaitForTeleportCompletion(int maxAttempts, int delayMs)
+    private async Task WaitForTeleportCompletion()
     {
-        await Delay(delayMs, ct);
-        for (var i = 0; i < maxAttempts; i++)
+        var observedLoadingState = false;
+        var consecutiveNonUiChecks = 0;
+        var consecutiveMainUiChecks = 0;
+        var blessingCheckCountdown = 10;
+        for (var attempt = 0; attempt < 600; attempt++)
         {
-            using var capture = CaptureToRectArea();
-            if (Bv.IsInMainUi(capture))
+            ct.ThrowIfCancellationRequested();
+
+            var capture = CaptureToRectArea();
+            using var ownedCapture = capture;
+            var isInMainUi = Bv.IsInMainUi(capture);
+
+            if (isInMainUi)
             {
-                Logger.LogInformation("传送完成，返回主界面");
-                return;
+                consecutiveNonUiChecks = 0;
+                if (observedLoadingState &&
+                    attempt >= 10 &&
+                    ++consecutiveMainUiChecks >= 1)
+                {
+                    Logger.LogInformation("传送完成");
+                    return;
+                }
             }
-            //增加容错，小概率情况下碰到，前面点击传送失败
-            capture.Find(_assets.TeleportButtonRo, rg => rg.Click());
-            await Delay(delayMs, ct);
+            else
+            {
+                consecutiveMainUiChecks = 0;
+                if (!observedLoadingState)
+                {
+                    var isInBigMapUi = Bv.IsInBigMapUi(capture);
+
+                    // 地图关闭后出现的黑屏、白屏或加载界面均不属于大地图和主界面。
+                    // 必须先观察到这个中间态，避免把传送尚未开始时短暂出现的主界面误判为完成。
+                    consecutiveNonUiChecks = isInBigMapUi ? 0 : consecutiveNonUiChecks + 1;
+                    observedLoadingState = consecutiveNonUiChecks >= 1;
+                }
+            }
+
+            if (attempt + 1 >= 600)
+            {
+                break;
+            }
+
+            await Delay(100, ct);
+            if (blessingCheckCountdown > 0)
+            {
+                blessingCheckCountdown--;
+            }
+
             // 打开大地图期间推送的月卡会在传送之后直接显示，导致检测不到传送完成。
-            await _blessingOfTheWelkinMoonTask.Start(ct);
+            if (observedLoadingState && !isInMainUi && blessingCheckCountdown == 0)
+            {
+                await _blessingOfTheWelkinMoonTask.Start(ct);
+                ct.ThrowIfCancellationRequested();
+                blessingCheckCountdown = 10;
+            }
         }
 
         Logger.LogWarning("传送等待超时，换台电脑吧");
     }
 
-    /// <summary>
-    /// 传送点是否在大地图窗口内
-    /// </summary>
-    /// <param name="mapName"></param>
-    /// <param name="bigMapInAllMapRect">大地图在整个游戏地图中的矩形位置（原神坐标系）</param>
-    /// <param name="x">传送点x坐标（原神坐标系）</param>
-    /// <param name="y">传送点y坐标（原神坐标系）</param>
-    /// <returns></returns>
-    private bool IsPointInBigMapWindow(string mapName, Rect bigMapInAllMapRect, double x, double y)
+    private bool IsGameRegionPointInClickableArea(double clickX, double clickY, double requiredVisibleRadius = 0)
     {
-        // 坐标不包含直接返回
-        if (!bigMapInAllMapRect.Contains(x, y))
+        var safeMargin = MapClickSafeMargin * _zoomOutMax1080PRatio;
+        var requiredRadius = Math.Max(0, requiredVisibleRadius);
+        var edgeMargin = safeMargin + requiredRadius;
+
+        // 屏蔽左上角 UI 遮挡区域；如果需要识别周围图标，则把目标点周围的可见半径也让出来。
+        if (clickX < MapUiForbiddenAreaWidth * _zoomOutMax1080PRatio + requiredRadius
+            && clickY < MapUiForbiddenAreaHeight * _zoomOutMax1080PRatio + requiredRadius)
         {
             return false;
         }
 
-        var (clickX, clickY) = ConvertToGameRegionPosition(mapName, bigMapInAllMapRect, x, y);
-        // 屏蔽左上角360x400区域
-        if (clickX < 360 * _zoomOutMax1080PRatio && clickY < 400 * _zoomOutMax1080PRatio)
-        {
-            return false;
-        }
-
-        // 屏蔽周围 115 一圈的区域
-        if (clickX < 115 * _zoomOutMax1080PRatio
-            || clickY < 115 * _zoomOutMax1080PRatio
-            || clickX > _captureRect.Width - 115 * _zoomOutMax1080PRatio
-            || clickY > _captureRect.Height - 115 * _zoomOutMax1080PRatio)
+        if (clickX < edgeMargin
+            || clickY < edgeMargin
+            || clickX > _captureRect.Width - edgeMargin
+            || clickY > _captureRect.Height - edgeMargin)
         {
             return false;
         }
 
         return true;
+    }
+
+    private static double GetTeleportClickRequiredVisibleRadius(double nearestNeighborScreenDistance, double searchRadius)
+    {
+        if (!IsFinite(nearestNeighborScreenDistance) || nearestNeighborScreenDistance <= 0)
+        {
+            return 0;
+        }
+
+        return Math.Max(0, searchRadius);
+    }
+
+    private bool TryGetClickableTargetPosition(
+        string mapName,
+        double x,
+        double y,
+        double requiredVisibleRadius,
+        out Rect bigMapInAllMapRect,
+        out double clickX,
+        out double clickY)
+    {
+        bigMapInAllMapRect = default;
+        clickX = 0;
+        clickY = 0;
+
+        try
+        {
+            bigMapInAllMapRect = GetBigMapRect(mapName);
+            if (!bigMapInAllMapRect.Contains(x, y))
+            {
+                return false;
+            }
+
+            (clickX, clickY) = ConvertToGameRegionPosition(mapName, bigMapInAllMapRect, x, y);
+            if (!IsGameRegionPointInClickableArea(clickX, clickY, requiredVisibleRadius))
+            {
+                return false;
+            }
+
+            return true;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
     }
 
     /// <summary>
@@ -391,24 +1160,47 @@ public class TpTask
     /// <returns></returns>
     private (double clickX, double clickY) ConvertToGameRegionPosition(string mapName, Rect bigMapInAllMapRect, double x, double y)
     {
-        var (picX, picY) = MapManager.GetMap(mapName, _mapMatchingMethod).ConvertGenshinMapCoordinatesToImageCoordinates(new Point2f((float)x, (float)y));
-        var picRect = MapManager.GetMap(mapName, _mapMatchingMethod).ConvertGenshinMapCoordinatesToImageCoordinates(bigMapInAllMapRect);
-        Debug.WriteLine($"({picX},{picY}) 在 {picRect} 内，计算它在窗体内的位置");
+        var map = MapManager.GetMap(mapName, _mapMatchingMethod);
+        var (picX, picY) = map.ConvertGenshinMapCoordinatesToImageCoordinates(new Point2f((float)x, (float)y));
+        var picRect = map.ConvertGenshinMapCoordinatesToImageCoordinates(bigMapInAllMapRect);
         var clickX = (picX - picRect.X) / picRect.Width * _captureRect.Width;
         var clickY = (picY - picRect.Y) / picRect.Height * _captureRect.Height;
         return (clickX, clickY);
     }
 
-    public async Task CheckInBigMapUi()
+    public async Task CheckInBigMapUi(string? mapName = null)
     {
         // 尝试打开地图失败后，先回到主界面后再次尝试打开地图
-        if (!await TryToOpenBigMapUi())
+        if (!await TryToOpenBigMapUi(mapName))
         {
             await new ReturnMainUiTask().Start(ct);
             await Delay(500, ct);
-            if (!await TryToOpenBigMapUi())
+            if (!await TryToOpenBigMapUi(mapName))
             {
-                throw new RetryException("打开大地图失败，请检查按键绑定中「打开地图」按键设置是否和原神游戏中一致！");
+                // 连续两次打不开：常见原因是 4:00 的月卡挡着，或者角色还停在死亡界面
+                await _blessingOfTheWelkinMoonTask.Start(ct, ignoreTimeWindow: true);
+                using (var ra = CaptureToRectArea())
+                {
+                    if (Bv.ClickIfInReviveModal(ra))
+                    {
+                        // 点下去就会被送往最近的锚点，所在地图可能已变。
+                        s_lastSuccessfulTeleportMapName = null;
+
+                        if (await Bv.WaitForMainUi(ct))
+                        {
+                            Logger.LogInformation("复苏完成");
+                        }
+                        else
+                        {
+                            Logger.LogWarning("复苏未生效，界面未回到主界面");
+                        }
+                    }
+                }
+
+                if (!await TryToOpenBigMapUi(mapName))
+                {
+                    throw new RetryException("打开大地图失败，请检查按键绑定中「打开地图」按键设置是否和原神游戏中一致！");
+                }
             }
         }
     }
@@ -416,37 +1208,60 @@ public class TpTask
     /// <summary>
     /// 尝试打开地图界面
     /// </summary>
-    private async Task<bool> TryToOpenBigMapUi()
+    private async Task<bool> TryToOpenBigMapUi(string? mapName)
     {
-        // M 打开地图识别当前位置，中心点为当前位置
-        var ra1 = CaptureToRectArea();
-        if (!Bv.IsInBigMapUi(ra1))
-        {
-            Simulation.SendInput.SimulateAction(GIActions.OpenMap);
-            await Delay(1000, ct);
-            for (int i = 0; i < 3; i++)
-            {
-                ra1 = CaptureToRectArea();
-                if (!Bv.IsInBigMapUi(ra1))
-                {
-                    await Delay(500, ct);
-                }
-                else
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
-        else
+        if (IsInBigMapUi())
         {
             return true;
         }
+
+        InputHub.Foreground.SimulateAction(GIActions.OpenMap);
+        await Delay(100, ct);
+        var opened = await WaitForBigMapUiAppear(
+            string.Equals(mapName, MapTypes.MoonCanon.ToString(), StringComparison.Ordinal) ? 100 : 63);
+        return opened;
+    }
+
+    private bool IsInBigMapUi()
+    {
+        using var capture = CaptureToRectArea();
+        return Bv.IsInBigMapUi(capture);
+    }
+
+    private async Task<bool> WaitForBigMapUiAppear(int maxAttemptCount)
+    {
+        for (var attempt = 0; attempt < maxAttemptCount; attempt++)
+        {
+            if (IsInBigMapUi())
+            {
+                return true;
+            }
+
+            if (attempt + 1 < maxAttemptCount)
+            {
+                await Delay(80, ct);
+            }
+        }
+
+        return false;
     }
 
 
     public async Task<(double, double)> Tp(double tpX, double tpY, string mapName = "Teyvat", bool force = false)
+    {
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeoutCts.CancelAfter(TeleportTimeoutMs);
+        try
+        {
+            return await new TpTask(timeoutCts.Token).TpWithRetries(tpX, tpY, mapName, force);
+        }
+        catch (OperationCanceledException e) when (!ct.IsCancellationRequested && timeoutCts.IsCancellationRequested)
+        {
+            throw new TimeoutException($"单次传送超过 {TeleportTimeoutMs / 1000} 秒", e);
+        }
+    }
+
+    private async Task<(double, double)> TpWithRetries(double tpX, double tpY, string mapName, bool force)
     {
         for (var i = 0; i < 3; i++)
         {
@@ -454,22 +1269,34 @@ public class TpTask
             {
                 return await TpOnce(tpX, tpY, mapName, force);
             }
+            catch (TeleportPanelNotOpenedException e)
+            {
+                // 同一视野内点击后未出现面板，重试只会重复点击同一位置。
+                
+                // 抛出异常按下 ESC 退出大地图，避免影响后续路径追踪任务
+                InputHub.Foreground.Keyboard.KeyPress(User32.VK.VK_ESCAPE);
+                await Delay(300, ct);
+                
+                throw;
+            }
             catch (TpPointNotActivate e)
             {
-                // 传送点未激活或不存在 按ESC回到大地图界面
-                Simulation.SendInput.Keyboard.KeyPress(User32.VK.VK_ESCAPE);
+                // 未激活点位的详情面板会遮挡后续地图操作，重试前先关闭。
+                // 最后一次失败也需要执行清理，避免影响脚本组中的下一个任务。
+                InputHub.Foreground.Keyboard.KeyPress(User32.VK.VK_ESCAPE);
                 await Delay(300, ct);
                 // throw; // 不抛出异常，继续重试
                 Logger.LogWarning(e.Message + "  重试");
             }
-            catch (Exception e) when (e is NormalEndException || e is TaskCanceledException)
+            catch (Exception e) when (IsTaskStopException(e))
             {
                 throw;
             }
             catch (Exception e)
             {
-                Logger.LogError("传送失败，重试 {I} 次", i + 1);
-                Logger.LogDebug(e, "传送失败，重试 {I} 次", i + 1);
+                Logger.LogDebug(e, e.Message);
+                Logger.LogWarning("传送异常" + e.Message);
+                await Delay(300, ct);
             }
         }
 
@@ -486,82 +1313,62 @@ public class TpTask
     /// <param name="finalZoomLevel">到达目标点的最小缩放等级，只在 MapZoomEnabled 为 True 生效</param>
     public async Task MoveMapTo(double x, double y, string mapName, double finalZoomLevel = 2)
     {
+        await MoveMapToCore(x, y, mapName, finalZoomLevel, true, 0);
+    }
+
+    /// <summary>
+    /// 点击大地图上的指定坐标。
+    /// </summary>
+    /// <remarks>
+    /// 先将目标移动到可点击安全区域，
+    /// 再将原神地图坐标转换为游戏截图区域坐标并点击。
+    /// </remarks>
+    /// <param name="x">目标 x 坐标。</param>
+    /// <param name="y">目标 y 坐标。</param>
+    /// <param name="mapName">大地图名称。</param>
+    public async Task ClickMapPoint(double x, double y, string mapName)
+    {
+        await MoveMapTo(x, y, mapName);
+        if (!TryGetClickableTargetPosition(mapName, x, y, 0, out _, out var clickX, out var clickY))
+        {
+            throw new Exception($"目标点未移动到可点击区域：map={mapName}, target=({x:0.##},{y:0.##})");
+        }
+
+        using var clickCapture = CaptureToRectArea();
+        clickCapture.ClickTo(clickX, clickY);
+    }
+
+    private async Task MoveMapToTeleportClickArea(double x, double y, string mapName, double requiredVisibleRadius)
+    {
+        await MoveMapToCore(x, y, mapName, MinTeleportZoomLevel, false, requiredVisibleRadius);
+    }
+
+    private async Task MoveMapToCore(
+        double x,
+        double y,
+        string mapName,
+        double finalZoomLevel,
+        bool allowZoom,
+        double requiredVisibleRadius)
+    {
         // 参数初始化
-        double minZoomLevel = Math.Min(finalZoomLevel, _tpConfig.MinZoomLevel);
-        double maxZoomLevel = _tpConfig.MaxZoomLevel;
-        double currentZoomLevel = GetBigMapZoomLevel(CaptureToRectArea());
+        double minZoomLevel = ClampTeleportZoomLevel(finalZoomLevel);
+        double maxZoomLevel = GetTeleportTravelZoomLevel();
+        double currentZoomLevel = GetCurrentBigMapZoomLevel();
         int exceptionTimes = 0;
-        Point2f mapCenterPoint;
-        try
-        {
-            mapCenterPoint = GetPositionFromBigMap(mapName); // 初始中心
-        }
-        catch (MapPositionNotRecognizedException)
-        {
-            Logger.LogDebug("初始中心点识别失败，开启自救策略");
-            // 判断当前缩放是否离最佳识别缩放(4.4)较远，如果是，则先调整到最佳视角尝试
-            if (_tpConfig.MapZoomEnabled && Math.Abs(currentZoomLevel - DisplayTpPointZoomLevel) > 0.3)
-            {
-                await AdjustMapZoomLevel(currentZoomLevel, DisplayTpPointZoomLevel);
-                currentZoomLevel = DisplayTpPointZoomLevel;
-                await Delay(300, ct);
-
-                try
-                {
-                    mapCenterPoint = GetPositionFromBigMap(mapName);
-                    Logger.LogDebug("调整缩放后识别恢复成功");
-                }
-                catch (MapPositionNotRecognizedException)
-                {
-                    Logger.LogDebug("缩放后依然失败，尝试强制跃迁...");
-                    await ForceJumpToTargetArea(x, y, mapName); 
-                    await Delay(300, ct);
-                    
-                    try
-                    {
-                        mapCenterPoint = GetPositionFromBigMap(mapName);
-                        Logger.LogDebug("强制切换区域后识别恢复成功");
-                    }
-                    catch (MapPositionNotRecognizedException ex)
-                    {
-                        throw new Exception("所有脱困策略均失效，无法获取初始点", ex);
-                    }
-                }
-            }
-            else
-            {
-                Logger.LogDebug("缩放已在最佳区间附近，直接尝试强制跃迁...");
-                await ForceJumpToTargetArea(x, y, mapName); 
-                await Delay(300, ct);
-                
-                try
-                {
-                    mapCenterPoint = GetPositionFromBigMap(mapName);
-                    Logger.LogDebug("强制切换区域后识别恢复成功");
-                }
-                catch (MapPositionNotRecognizedException ex)
-                {
-                    throw new Exception("初始识别失败且切换区域后依然无效", ex);
-                }
-            }
-        }
-
-        var (xOffset, yOffset) = (x - mapCenterPoint.X, y - mapCenterPoint.Y);
-        double totalMoveMouseX = _tpConfig.MapScaleFactor * Math.Abs(xOffset) / currentZoomLevel;
-        double totalMoveMouseY = _tpConfig.MapScaleFactor * Math.Abs(yOffset) / currentZoomLevel;
-        double mouseDistance = Math.Sqrt(totalMoveMouseX * totalMoveMouseX + totalMoveMouseY * totalMoveMouseY);
+        var initialMoveState = await GetInitialMoveMapState(x, y, mapName, currentZoomLevel);
+        var moveState = initialMoveState.MoveState;
+        currentZoomLevel = initialMoveState.ZoomLevel;
         // 缩小地图到恰当的缩放
-        if (_tpConfig.MapZoomEnabled)
+        if (allowZoom && _tpConfig.MapZoomEnabled)
         {
-            if (mouseDistance > _tpConfig.MapZoomOutDistance)
+            if (moveState.MouseDistance > _tpConfig.MapZoomOutDistance)
             {
-                double targetZoomLevel = currentZoomLevel * mouseDistance / _tpConfig.MapZoomOutDistance;
+                double targetZoomLevel = currentZoomLevel * moveState.MouseDistance / _tpConfig.MapZoomOutDistance;
                 targetZoomLevel = Math.Min(targetZoomLevel, maxZoomLevel);
                 await AdjustMapZoomLevel(currentZoomLevel, targetZoomLevel);
-                double nextZoomLevel = GetBigMapZoomLevel(CaptureToRectArea());
-                totalMoveMouseX *= currentZoomLevel / nextZoomLevel;
-                totalMoveMouseY *= currentZoomLevel / nextZoomLevel;
-                mouseDistance *= currentZoomLevel / nextZoomLevel;
+                double nextZoomLevel = GetCurrentBigMapZoomLevel();
+                moveState = moveState.ScaleMouseDelta(currentZoomLevel / nextZoomLevel);
                 currentZoomLevel = nextZoomLevel;
             }
         }
@@ -569,79 +1376,286 @@ public class TpTask
         // 开始移动并放大地图
         for (var iteration = 0; iteration < _tpConfig.MaxIterations; iteration++)
         {
-            if (_tpConfig.MapZoomEnabled)
+            var targetClickable = TryGetClickableTargetPosition(mapName, x, y, requiredVisibleRadius, out var targetBigMapRect, out _, out _);
+            if (targetClickable)
             {
-                if (mouseDistance < _tpConfig.MapZoomInDistance)
+                if (allowZoom && _tpConfig.MapZoomEnabled && currentZoomLevel > minZoomLevel + _tpConfig.PrecisionThreshold)
                 {
-                    double targetZoomLevel = currentZoomLevel * mouseDistance / _tpConfig.MapZoomInDistance;
+                    await AdjustMapZoomLevel(currentZoomLevel, minZoomLevel);
+                    currentZoomLevel = GetCurrentBigMapZoomLevel();
+                    if (TryGetRecognizedMoveMapState(mapName, x, y, currentZoomLevel, out var recognizedState))
+                    {
+                        moveState = recognizedState;
+                        exceptionTimes = 0;
+                    }
+
+                    if (!TryGetClickableTargetPosition(mapName, x, y, requiredVisibleRadius, out _, out _, out _))
+                    {
+                        continue;
+                    }
+                }
+
+                break;
+            }
+
+            if (allowZoom && _tpConfig.MapZoomEnabled)
+            {
+                if (moveState.MouseDistance < _tpConfig.MapZoomInDistance)
+                {
+                    double targetZoomLevel = currentZoomLevel * moveState.MouseDistance / _tpConfig.MapZoomInDistance;
                     targetZoomLevel = Math.Max(targetZoomLevel, minZoomLevel);
                     if (currentZoomLevel > minZoomLevel + _tpConfig.PrecisionThreshold)
                     {
                         await AdjustMapZoomLevel(currentZoomLevel, targetZoomLevel);
-                        double nextZoomLevel = GetBigMapZoomLevel(CaptureToRectArea());
-                        totalMoveMouseX *= currentZoomLevel / nextZoomLevel;
-                        totalMoveMouseY *= currentZoomLevel / nextZoomLevel;
-                        mouseDistance *= currentZoomLevel / nextZoomLevel;
+                        double nextZoomLevel = GetCurrentBigMapZoomLevel();
+                        moveState = moveState.ScaleMouseDelta(currentZoomLevel / nextZoomLevel);
                         currentZoomLevel = nextZoomLevel;
                     }
                 }
             }
 
             // 非常接近目标点，不再进一步调整
-            if (mouseDistance < _tpConfig.Tolerance)
+            if (moveState.MouseDistance < _tpConfig.Tolerance)
             {
-                Logger.LogDebug("移动 {I} 次鼠标后，已经接近目标点，不再移动地图。", iteration + 1);
-                break;
+                if (requiredVisibleRadius <= 0 ||
+                    !TryGetMoveStateForTargetScreenPosition(
+                        mapName,
+                        targetBigMapRect,
+                        x,
+                        y,
+                        _captureRect.Width / 2d,
+                        _captureRect.Height / 2d,
+                        currentZoomLevel,
+                        out moveState) ||
+                    moveState.MouseDistance < 3)
+                {
+                    break;
+                }
             }
 
-            int moveMouseX = (int)Math.Min(totalMoveMouseX, _tpConfig.MaxMouseMove * totalMoveMouseX / mouseDistance) * Math.Sign(xOffset);
-            int moveMouseY = (int)Math.Min(totalMoveMouseY, _tpConfig.MaxMouseMove * totalMoveMouseY / mouseDistance) * Math.Sign(yOffset);
-            double moveMouseLength = Math.Sqrt(moveMouseX * moveMouseX + moveMouseY * moveMouseY);
-            int moveSteps = Math.Max((int)moveMouseLength / 10, 3); // 每次移动的步数最小为 3，避免除 0 错误
+            int moveMouseX = (int)Math.Round(moveState.MouseDeltaX) * Math.Sign(moveState.XOffset);
+            int moveMouseY = (int)Math.Round(moveState.MouseDeltaY) * Math.Sign(moveState.YOffset);
+            // DpiScale 是 Windows 显示缩放倍率，实际拖动和预测必须使用同一口径。
+            int effectiveMoveMouseX = GetDisplayScaleAdjustedMouseDelta(moveMouseX);
+            int effectiveMoveMouseY = GetDisplayScaleAdjustedMouseDelta(moveMouseY);
 
-            await MouseMoveMap(moveMouseX, moveMouseY, moveSteps);
+            var mouseMoveResult = await MouseMoveMap(effectiveMoveMouseX, effectiveMoveMouseY);
+            await Delay(30, ct);
 
             // 推算理论上的移动后坐标 (惯性预测)
-            Point2f predictedPoint = mapCenterPoint + new Point2f(
-                (float)(moveMouseX * currentZoomLevel / _tpConfig.MapScaleFactor),
-                (float)(moveMouseY * currentZoomLevel / _tpConfig.MapScaleFactor));
+            Point2f predictedPoint = moveState.CenterPoint + new Point2f(
+                (float)(mouseMoveResult.SentDeltaX * currentZoomLevel / _tpConfig.MapScaleFactor),
+                (float)(mouseMoveResult.SentDeltaY * currentZoomLevel / _tpConfig.MapScaleFactor));
 
             try
             {
-                var newCenterPoint = GetPositionFromBigMap(mapName); // 随循环更新的地图中心
-                
+                var newCenterPoint = GetPositionFromBigMap(mapName, predictedPoint); // 随循环更新的地图中心
+
                 // 计算识别坐标与预测坐标的偏差
                 double jumpDistance = Math.Sqrt(Math.Pow(newCenterPoint.X - predictedPoint.X, 2) + Math.Pow(newCenterPoint.Y - predictedPoint.Y, 2));
-                double expectedMoveLen = Math.Sqrt(moveMouseX * moveMouseX + moveMouseY * moveMouseY) * currentZoomLevel / _tpConfig.MapScaleFactor;
-                
-                // 如果实际识别坐标产生超出物理可能的远距离跳跃 (比如原本只移动了50单位，但是坐标跳跃了300单位以上)
-                // 则判定为低特征区域产生的误识别（假阳性），抛出异常进入下面的盲走抓取逻辑
-                if (jumpDistance > Math.Max(200, expectedMoveLen * 2))
+                double expectedMoveLen = Math.Sqrt(mouseMoveResult.SentDeltaX * mouseMoveResult.SentDeltaX + mouseMoveResult.SentDeltaY * mouseMoveResult.SentDeltaY) * currentZoomLevel / _tpConfig.MapScaleFactor;
+                double predictedDeltaX = predictedPoint.X - moveState.CenterPoint.X;
+                double predictedDeltaY = predictedPoint.Y - moveState.CenterPoint.Y;
+                double actualDeltaX = newCenterPoint.X - moveState.CenterPoint.X;
+                double actualDeltaY = newCenterPoint.Y - moveState.CenterPoint.Y;
+                double actualMoveLen = Math.Sqrt(actualDeltaX * actualDeltaX + actualDeltaY * actualDeltaY);
+                double moveRatio = expectedMoveLen > 0 ? actualMoveLen / expectedMoveLen : 0;
+                double moveDirectionCos = GetMoveDirectionCos(predictedDeltaX, predictedDeltaY, actualDeltaX, actualDeltaY);
+                // 如果识别结果和本次拖动的距离/方向明显不一致，则判定为低特征区域误识别，进入盲走推算。
+                if (IsMapMoveRecognitionAnomaly(expectedMoveLen, actualMoveLen, moveRatio, moveDirectionCos, jumpDistance))
                 {
-                    Logger.LogDebug("坐标异常跳跃({dist:0.0})，判定为误识别", jumpDistance);
                     throw new MapPositionNotRecognizedException("中心点识别坐标异常跳跃");
                 }
 
-                mapCenterPoint = newCenterPoint;
+                moveState = GetMoveMapState(newCenterPoint, x, y, currentZoomLevel);
                 exceptionTimes = 0;
             }
             catch (MapPositionNotRecognizedException)
             {
                 exceptionTimes++;
-                if (exceptionTimes > 5) 
+                if (exceptionTimes > 5)
                 {
                     throw new Exception("多次中心点识别失败或异常，惯性推算失效，重新传送");
                 }
 
-                Logger.LogDebug("进入盲走推算 (跳过次数: {times})", exceptionTimes);
-                mapCenterPoint = predictedPoint;
+                moveState = GetMoveMapState(predictedPoint, x, y, currentZoomLevel);
+            }
+        }
+    }
+
+    private MapMoveState GetMoveMapState(
+        Point2f mapCenterPoint,
+        double x,
+        double y,
+        double currentZoomLevel)
+    {
+        var xOffset = x - mapCenterPoint.X;
+        var yOffset = y - mapCenterPoint.Y;
+        double totalMoveMouseX = _tpConfig.MapScaleFactor * Math.Abs(xOffset) / currentZoomLevel;
+        double totalMoveMouseY = _tpConfig.MapScaleFactor * Math.Abs(yOffset) / currentZoomLevel;
+        double mouseDistance = Math.Sqrt(totalMoveMouseX * totalMoveMouseX + totalMoveMouseY * totalMoveMouseY);
+        return new MapMoveState(mapCenterPoint, xOffset, yOffset, totalMoveMouseX, totalMoveMouseY, mouseDistance);
+    }
+
+    private bool TryGetMoveStateForTargetScreenPosition(
+        string mapName,
+        Rect bigMapInAllMapRect,
+        double targetX,
+        double targetY,
+        double desiredClickX,
+        double desiredClickY,
+        double currentZoomLevel,
+        out MapMoveState moveState)
+    {
+        moveState = default;
+        if (bigMapInAllMapRect == default || bigMapInAllMapRect.Width <= 0 || bigMapInAllMapRect.Height <= 0)
+        {
+            return false;
+        }
+
+        try
+        {
+            var map = MapManager.GetMap(mapName, _mapMatchingMethod);
+            var (targetPicX, targetPicY) = map.ConvertGenshinMapCoordinatesToImageCoordinates(new Point2f((float)targetX, (float)targetY));
+            var picRect = map.ConvertGenshinMapCoordinatesToImageCoordinates(bigMapInAllMapRect);
+            if (picRect.Width <= 0 || picRect.Height <= 0)
+            {
+                return false;
             }
 
-            (xOffset, yOffset) = (x - mapCenterPoint.X, y - mapCenterPoint.Y);
-            totalMoveMouseX = _tpConfig.MapScaleFactor * Math.Abs(xOffset) / currentZoomLevel;
-            totalMoveMouseY = _tpConfig.MapScaleFactor * Math.Abs(yOffset) / currentZoomLevel;
-            mouseDistance = Math.Sqrt(totalMoveMouseX * totalMoveMouseX + totalMoveMouseY * totalMoveMouseY);
+            var desiredPicRectX = targetPicX - desiredClickX / _captureRect.Width * picRect.Width;
+            var desiredPicRectY = targetPicY - desiredClickY / _captureRect.Height * picRect.Height;
+            var desiredCenterPic = new Point2f(
+                (float)(desiredPicRectX + picRect.Width / 2d),
+                (float)(desiredPicRectY + picRect.Height / 2d));
+            var desiredCenter = map.ConvertImageCoordinatesToGenshinMapCoordinates(desiredCenterPic);
+            if (desiredCenter == null)
+            {
+                return false;
+            }
+
+            var currentCenter = new Point2f(
+                (float)(bigMapInAllMapRect.X + bigMapInAllMapRect.Width / 2d),
+                (float)(bigMapInAllMapRect.Y + bigMapInAllMapRect.Height / 2d));
+            moveState = GetMoveMapState(currentCenter, desiredCenter.Value.X, desiredCenter.Value.Y, currentZoomLevel);
+            return true;
         }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private bool TryGetRecognizedMoveMapState(
+        string mapName,
+        double x,
+        double y,
+        double currentZoomLevel,
+        out MapMoveState moveState)
+    {
+        try
+        {
+            var mapCenterPoint = GetPositionFromBigMap(mapName);
+            moveState = GetMoveMapState(mapCenterPoint, x, y, currentZoomLevel);
+            return true;
+        }
+        catch (MapPositionNotRecognizedException)
+        {
+            moveState = default;
+            return false;
+        }
+    }
+
+    private async Task<(MapMoveState MoveState, double ZoomLevel)> GetInitialMoveMapState(
+        double x,
+        double y,
+        string mapName,
+        double currentZoomLevel)
+    {
+        if (TryConsumeLastAreaSwitchCenterPoint(mapName, out var switchedCenterPoint))
+        {
+            return (GetMoveMapState(switchedCenterPoint, x, y, currentZoomLevel), currentZoomLevel);
+        }
+
+        if (TryGetRecognizedMoveMapState(mapName, x, y, currentZoomLevel, out var moveState))
+        {
+            return (moveState, currentZoomLevel);
+        }
+
+        var recoveredState = await TryRecoverMoveMapStateByZoom(mapName, x, y, currentZoomLevel);
+        if (recoveredState.Success)
+        {
+            return (recoveredState.MoveState, recoveredState.ZoomLevel);
+        }
+
+        var jumpedCenterPoint = await ForceJumpToTargetArea(x, y, mapName);
+        if (jumpedCenterPoint != null)
+        {
+            return (GetMoveMapState(jumpedCenterPoint.Value, x, y, recoveredState.ZoomLevel), recoveredState.ZoomLevel);
+        }
+
+        if (TryGetRecognizedMoveMapState(mapName, x, y, recoveredState.ZoomLevel, out moveState))
+        {
+            return (moveState, recoveredState.ZoomLevel);
+        }
+
+        recoveredState = await TryRecoverMoveMapStateByZoom(mapName, x, y, recoveredState.ZoomLevel);
+        if (recoveredState.Success)
+        {
+            return (recoveredState.MoveState, recoveredState.ZoomLevel);
+        }
+
+        throw new Exception("初始识别失败且切换区域后依然无效");
+    }
+
+    private async Task<(bool Success, MapMoveState MoveState, double ZoomLevel)> TryRecoverMoveMapStateByZoom(
+        string mapName,
+        double x,
+        double y,
+        double currentZoomLevel)
+    {
+        if (!_tpConfig.MapZoomEnabled)
+        {
+            return (false, default, currentZoomLevel);
+        }
+
+        var targetZoomLevel = GetMapPositionRecognitionRecoveryZoomLevel(currentZoomLevel, mapName);
+        if (IsZoomCloseEnough(currentZoomLevel, targetZoomLevel))
+        {
+            return (false, default, currentZoomLevel);
+        }
+
+        await AdjustMapZoomLevel(currentZoomLevel, targetZoomLevel);
+        var nextZoomLevel = GetCurrentBigMapZoomLevel();
+        return TryGetRecognizedMoveMapState(mapName, x, y, nextZoomLevel, out var moveState)
+            ? (true, moveState, nextZoomLevel)
+            : (false, default, nextZoomLevel);
+    }
+
+    private double GetMapPositionRecognitionRecoveryZoomLevel(double currentZoomLevel, string mapName)
+    {
+        currentZoomLevel = ClampTeleportZoomLevel(currentZoomLevel);
+        var displayTpPointZoomLevel = GetDisplayTpPointZoomLevel(mapName);
+        if (IsZoomCloseEnough(currentZoomLevel, displayTpPointZoomLevel))
+        {
+            return currentZoomLevel >= (MinTeleportZoomLevel + TeleportMaxZoomLevel) / 2d
+                ? Math.Max(MinTeleportZoomLevel, currentZoomLevel - MapPositionRecognitionRecoveryZoomStep)
+                : Math.Min(TeleportMaxZoomLevel, currentZoomLevel + MapPositionRecognitionRecoveryZoomStep);
+        }
+
+        if (currentZoomLevel < displayTpPointZoomLevel)
+        {
+            return Math.Min(displayTpPointZoomLevel, currentZoomLevel + MapPositionRecognitionRecoveryZoomStep);
+        }
+
+        return Math.Max(displayTpPointZoomLevel, currentZoomLevel - MapPositionRecognitionRecoveryZoomStep);
+    }
+
+    private static double GetDisplayTpPointZoomLevel(string mapName)
+    {
+        return string.Equals(mapName, MapTypes.MoonCanon.ToString(), StringComparison.Ordinal)
+            ? MoonCanonDisplayTpPointZoomLevel
+            : DefaultDisplayTpPointZoomLevel;
     }
 
     /// <summary>
@@ -655,36 +1669,16 @@ public class TpTask
     {
         // GlobalMethod.MoveMouseTo(x1, y1);
         GameCaptureRegion.GameRegionMove((rect, scale) => (x1 * scale, y1 * scale));
-        await Delay(50, ct);
+        await Delay(GetTeleportOperationDelay(50), ct);
         GlobalMethod.LeftButtonDown();
-        await Delay(50, ct);
+        await Delay(GetTeleportOperationDelay(50), ct);
         // GlobalMethod.MoveMouseTo(x2, y2);
         GameCaptureRegion.GameRegionMove((rect, scale) => (x2 * scale, y2 * scale));
-        await Delay(50, ct);
+        await Delay(GetTeleportOperationDelay(50), ct);
         GlobalMethod.LeftButtonUp();
-        await Delay(50, ct);
-        GameCaptureRegion.GameRegionMove((rect, scale) => (rect.Width / 2d, rect.Width / 2d));
+        await Delay(GetTeleportOperationDelay(50), ct);
+        GameCaptureRegion.GameRegionMove((rect, scale) => (rect.Width / 2d, rect.Height / 2d));
     }
-
-    /// <summary>
-    /// 调整地图缩放级别以加速移动
-    /// </summary>
-    /// <param name="zoomIn">是否放大地图</param>
-    [Obsolete]
-    private async Task AdjustMapZoomLevel(bool zoomIn)
-    {
-        if (zoomIn)
-        {
-            GameCaptureRegion.GameRegionClick((rect, scale) => (_tpConfig.ZoomButtonX * scale, _zoomInButtonY * scale));
-        }
-        else
-        {
-            GameCaptureRegion.GameRegionClick((rect, scale) => (_tpConfig.ZoomButtonX * scale, _zoomOutButtonY * scale));
-        }
-
-        await Delay(100, ct);
-    }
-
 
     /// <summary>
     /// 调整地图的缩放等级（整数缩放级别）。
@@ -693,16 +1687,7 @@ public class TpTask
     [Obsolete]
     public async Task AdjustMapZoomLevel(int zoomLevel)
     {
-        for (int i = 0; i < 5; i++)
-        {
-            await AdjustMapZoomLevel(false);
-        }
-
-        await Delay(200, ct);
-        for (int i = 0; i < 6 - zoomLevel; i++)
-        {
-            await AdjustMapZoomLevel(true);
-        }
+        await AdjustMapZoomLevel(GetCurrentBigMapZoomLevel(), zoomLevel);
     }
 
     /// <summary>
@@ -719,70 +1704,435 @@ public class TpTask
     /// <param name="targetZoomLevel">目标缩放等级：1.0-6.0，浮点数。</param>
     public async Task AdjustMapZoomLevel(double zoomLevel, double targetZoomLevel)
     {
-        // Logger.LogInformation("调整地图缩放等级：{zoomLevel:0.000} -> {targetZoomLevel:0.000}", zoomLevel, targetZoomLevel);
-        int initialY = (int)(_tpConfig.ZoomStartY + (_tpConfig.ZoomEndY - _tpConfig.ZoomStartY) * (zoomLevel - 1) / 5d);
-        int targetY = (int)(_tpConfig.ZoomStartY + (_tpConfig.ZoomEndY - _tpConfig.ZoomStartY) * (targetZoomLevel - 1) / 5d);
-        await MouseClickAndMove(_tpConfig.ZoomButtonX, initialY, _tpConfig.ZoomButtonX, targetY);
-        await Delay(100, ct);
+        targetZoomLevel = ClampBigMapZoomLevel(targetZoomLevel);
+        zoomLevel = IsFinite(zoomLevel) ? ClampBigMapZoomLevel(zoomLevel) : GetCurrentBigMapZoomLevel();
+        var currentZoomLevel = zoomLevel;
+        if (IsZoomCloseEnough(currentZoomLevel, targetZoomLevel))
+        {
+            return;
+        }
+
+        var noProgressTimes = 0;
+        while (!IsZoomCloseEnough(currentZoomLevel, targetZoomLevel))
+        {
+            var diff = targetZoomLevel - currentZoomLevel;
+            var desiredZoomDirection = Math.Sign(diff);
+            if (desiredZoomDirection == 0)
+            {
+                break;
+            }
+
+            var perNotch = Math.Max(_mapZoomLevelPerWheelNotch, _tpConfig.PrecisionThreshold);
+            var notchCount = Math.Clamp((int)Math.Round(Math.Abs(diff) / perNotch), 1, MaxMapZoomWheelBatchNotches);
+            var wheelNotches = MapZoomWheelSignForZoomLevelIncrease * desiredZoomDirection * notchCount;
+            var beforeZoomLevel = currentZoomLevel;
+            currentZoomLevel = await ScrollMapZoomAndMeasure(wheelNotches);
+            var actualDelta = currentZoomLevel - beforeZoomLevel;
+            UpdateMapZoomWheelCalibration(wheelNotches, actualDelta);
+
+            if (Math.Abs(actualDelta) < _tpConfig.PrecisionThreshold / 2d ||
+                Math.Abs(targetZoomLevel - currentZoomLevel) >= Math.Abs(targetZoomLevel - beforeZoomLevel) - _tpConfig.PrecisionThreshold / 2d)
+            {
+                noProgressTimes++;
+                if (noProgressTimes >= 2)
+                {
+                    break;
+                }
+            }
+            else
+            {
+                noProgressTimes = 0;
+            }
+        }
     }
 
-    private async Task MouseMoveMap(int pixelDeltaX, int pixelDeltaY, int steps = 10)
+    private async Task<double> ScrollMapZoomAndMeasure(int wheelNotches)
     {
-        double dpi = TaskContext.Instance().DpiScale;
-        int[] stepX = GenerateSteps((int)(pixelDeltaX / dpi), steps);
-        int[] stepY = GenerateSteps((int)(pixelDeltaY / dpi), steps);
+        GameCaptureRegion.GameRegionMove((rect, scale) => (rect.Width / 2d, rect.Height / 2d));
+        await Delay(GetTeleportOperationDelay(20), ct);
+        var singleWheelNotch = Math.Sign(wheelNotches);
+        for (var i = 0; i < Math.Abs(wheelNotches); i++)
+        {
+            InputHub.Foreground.Mouse.VerticalScroll(singleWheelNotch);
+            if (i + 1 < Math.Abs(wheelNotches))
+            {
+                await Delay(GetTeleportOperationDelay(MapZoomWheelBurstIntervalMs), ct);
+            }
+        }
 
-        // 随机起点以避免地图移动无效
-        GameCaptureRegion.GameRegionMove((rect, _) =>
-            (rect.Width / 2d + Random.Shared.Next(-rect.Width / 6, rect.Width / 6),
-                rect.Height / 2d + Random.Shared.Next(-rect.Height / 6, rect.Height / 6)));
+        await Delay(GetMapZoomWheelDelay(wheelNotches), ct);
+        var afterZoomLevel = GetCurrentBigMapZoomLevel();
+        return afterZoomLevel;
+    }
 
-        Simulation.SendInput.Mouse.LeftButtonDown();
+    private int GetMapZoomWheelDelay(int wheelNotches)
+    {
+        var delay = 90 + Math.Min(120, Math.Abs(wheelNotches) * 8);
+        return Math.Max(MapZoomWheelMeasureMinDelayMs, delay);
+    }
+
+    private int GetTeleportOperationDelay(int defaultDelayMilliseconds)
+    {
+        var configuredDelay = Math.Clamp(
+            _tpConfig.TeleportOperationDelayMilliseconds,
+            TpConfig.MinTeleportOperationDelayMilliseconds,
+            TpConfig.MaxTeleportOperationDelayMilliseconds);
+        var scaledDelay = defaultDelayMilliseconds * configuredDelay / (double)TpConfig.DefaultTeleportOperationDelayMilliseconds;
+        return Math.Max(1, (int)Math.Round(scaledDelay));
+    }
+
+    private void UpdateMapZoomWheelCalibration(int wheelNotches, double zoomDelta)
+    {
+        if (wheelNotches == 0 || Math.Abs(zoomDelta) < _tpConfig.PrecisionThreshold / 2d)
+        {
+            return;
+        }
+
+        var measuredPerNotch = Math.Abs(zoomDelta) / Math.Abs(wheelNotches);
+        _mapZoomLevelPerWheelNotch = _mapZoomLevelPerWheelNotch * 0.7d + measuredPerNotch * 0.3d;
+    }
+
+    private bool IsZoomCloseEnough(double zoomLevel, double targetZoomLevel)
+    {
+        var wheelTolerance = Math.Max(_tpConfig.PrecisionThreshold, _mapZoomLevelPerWheelNotch * 0.75d);
+        return Math.Abs(zoomLevel - targetZoomLevel) <= wheelTolerance;
+    }
+
+    private static double ClampBigMapZoomLevel(double zoomLevel)
+    {
+        return Math.Clamp(zoomLevel, 1d, 6d);
+    }
+
+    private static int GetDisplayScaleAdjustedMouseDelta(int pixelDelta)
+    {
+        double displayScale = TaskContext.Instance().DpiScale;
+        return (int)(pixelDelta / displayScale);
+    }
+
+    private static (double X, double Y) GetCursorPositionInCapture()
+    {
+        User32.GetCursorPos(out var cursor);
+        var captureRect = TaskContext.Instance().SystemInfo.CaptureAreaRect;
+        return (cursor.X - captureRect.X, cursor.Y - captureRect.Y);
+    }
+
+    private static bool TryPickSafeMapDragStart(
+        double preferredX,
+        double preferredY,
+        double startMinX,
+        double startMaxX,
+        double startMinY,
+        double startMaxY,
+        double deltaX,
+        double deltaY,
+        double safeMinX,
+        double safeMaxX,
+        double safeMinY,
+        double safeMaxY,
+        double forbiddenWidth,
+        double forbiddenHeight,
+        double avoidPadding,
+        out double startX,
+        out double startY)
+    {
+        startX = 0;
+        startY = 0;
+        double bestX = 0;
+        double bestY = 0;
+        double bestDistance = double.MaxValue;
+
+        bool IsSafePoint(double x, double y)
+        {
+            return x >= safeMinX && x <= safeMaxX &&
+                   y >= safeMinY && y <= safeMaxY &&
+                   !(x < forbiddenWidth && y < forbiddenHeight);
+        }
+
+        void TryCandidate(double x, double y)
+        {
+            x = Math.Clamp(x, startMinX, startMaxX);
+            y = Math.Clamp(y, startMinY, startMaxY);
+            if (!IsSafePoint(x, y) || !IsSafePoint(x + deltaX, y + deltaY))
+            {
+                return;
+            }
+
+            double distance = Math.Pow(x - preferredX, 2) + Math.Pow(y - preferredY, 2);
+            if (distance < bestDistance)
+            {
+                bestDistance = distance;
+                bestX = x;
+                bestY = y;
+            }
+        }
+
+        double safeForbiddenX = forbiddenWidth + avoidPadding;
+        double safeForbiddenY = forbiddenHeight + avoidPadding;
+        double[] candidateXs =
+        [
+            preferredX,
+            startMinX,
+            startMaxX,
+            safeForbiddenX,
+            safeForbiddenX - deltaX
+        ];
+        double[] candidateYs =
+        [
+            preferredY,
+            startMinY,
+            startMaxY,
+            safeForbiddenY,
+            safeForbiddenY - deltaY
+        ];
+
+        foreach (double x in candidateXs)
+        {
+            foreach (double y in candidateYs)
+            {
+                TryCandidate(x, y);
+            }
+        }
+
+        if (bestDistance >= double.MaxValue)
+        {
+            return false;
+        }
+
+        startX = bestX;
+        startY = bestY;
+        return true;
+    }
+
+    private async Task<(int SentDeltaX, int SentDeltaY, int Steps, double StartX, double StartY, double EndX, double EndY, double ActualDeltaX, double ActualDeltaY)> MouseMoveMap(int pixelDeltaX, int pixelDeltaY)
+    {
+        // 起点向预期拖动方向的反方向偏移，并保留随机性；位移按可拖动地图区域裁剪。
+        double startX = 0;
+        double startY = 0;
+        double endX = 0;
+        double endY = 0;
+        int sentDeltaX = 0;
+        int sentDeltaY = 0;
+        GameCaptureRegion.GameRegionMove((rect, scale) =>
+        {
+            double expectedDeltaX = pixelDeltaX * scale;
+            double expectedDeltaY = pixelDeltaY * scale;
+            double edgePadding = Math.Max(8d * scale, 115d * scale);
+            double minX = edgePadding;
+            double maxX = rect.Width - edgePadding;
+            double minY = edgePadding;
+            double maxY = rect.Height - edgePadding;
+            double availableX = Math.Max(0, maxX - minX);
+            double availableY = Math.Max(0, maxY - minY);
+            double dragRatioByX = expectedDeltaX == 0 ? 1 : availableX / Math.Abs(expectedDeltaX);
+            double dragRatioByY = expectedDeltaY == 0 ? 1 : availableY / Math.Abs(expectedDeltaY);
+            double dragRatio = Math.Min(1, Math.Min(dragRatioByX, dragRatioByY));
+            double forbiddenWidth = MapUiForbiddenAreaWidth * scale;
+            double forbiddenHeight = MapUiForbiddenAreaHeight * scale;
+            double avoidPadding = Math.Max(4d, 6d * scale);
+
+            for (var attempt = 0; attempt < 12; attempt++)
+            {
+                sentDeltaX = (int)(pixelDeltaX * dragRatio);
+                sentDeltaY = (int)(pixelDeltaY * dragRatio);
+                double sentActualDeltaX = sentDeltaX * scale;
+                double sentActualDeltaY = sentDeltaY * scale;
+                double startMinX = Math.Max(minX, minX - sentActualDeltaX);
+                double startMaxX = Math.Min(maxX, maxX - sentActualDeltaX);
+                double startMinY = Math.Max(minY, minY - sentActualDeltaY);
+                double startMaxY = Math.Min(maxY, maxY - sentActualDeltaY);
+                if (startMinX > startMaxX || startMinY > startMaxY)
+                {
+                    dragRatio *= 0.85d;
+                    continue;
+                }
+
+                double jitterX = (Random.Shared.NextDouble() - 0.5d) * rect.Width / 12d;
+                double jitterY = (Random.Shared.NextDouble() - 0.5d) * rect.Height / 12d;
+                double centeredStartX = rect.Width / 2d - sentActualDeltaX / 2d + jitterX;
+                double centeredStartY = rect.Height / 2d - sentActualDeltaY / 2d + jitterY;
+                if (TryPickSafeMapDragStart(
+                        centeredStartX,
+                        centeredStartY,
+                        startMinX,
+                        startMaxX,
+                        startMinY,
+                        startMaxY,
+                        sentActualDeltaX,
+                        sentActualDeltaY,
+                        minX,
+                        maxX,
+                        minY,
+                        maxY,
+                        forbiddenWidth,
+                        forbiddenHeight,
+                        avoidPadding,
+                        out startX,
+                        out startY))
+                {
+                    endX = startX + sentActualDeltaX;
+                    endY = startY + sentActualDeltaY;
+                    return (startX, startY);
+                }
+
+                dragRatio *= 0.85d;
+            }
+
+            sentDeltaX = 0;
+            sentDeltaY = 0;
+            startX = Math.Clamp(rect.Width / 2d, minX, maxX);
+            startY = Math.Clamp(rect.Height / 2d, minY, maxY);
+            endX = startX;
+            endY = startY;
+            return (startX, startY);
+        });
+
+        double moveMouseLength = Math.Sqrt(sentDeltaX * sentDeltaX + sentDeltaY * sentDeltaY);
+        int steps = GetMapDragStepCount(moveMouseLength);
+        int[] stepX = GenerateSteps(sentDeltaX, steps);
+        int[] stepY = GenerateSteps(sentDeltaY, steps);
+        var startCursor = GetCursorPositionInCapture();
+        InputHub.Foreground.Mouse.LeftButtonDown();
+        int movedX = 0;
+        int movedY = 0;
         for (var i = 0; i < steps; i++)
         {
             var i1 = i;
-            await Delay(_tpConfig.StepIntervalMilliseconds, ct);
-            // Simulation.SendInput.Mouse.MoveMouseBy(stepX[i], stepY[i]);
-            GameCaptureRegion.GameRegionMoveBy((_, scale) => (stepX[i1] * scale, stepY[i1] * scale));
+            await Delay(GetTeleportOperationDelay(TpConfig.DefaultTeleportOperationDelayMilliseconds), ct);
+            movedX += stepX[i1];
+            movedY += stepY[i1];
+            if (_tpConfig.MapDragUseRelativeMove)
+            {
+                GameCaptureRegion.GameRegionMoveBy((_, scale) => (stepX[i1] * scale, stepY[i1] * scale));
+            }
+            else
+            {
+                GameCaptureRegion.GameRegionMove((_, scale) => (startX + movedX * scale, startY + movedY * scale));
+            }
         }
 
-        Simulation.SendInput.Mouse.LeftButtonUp();
+        await Delay(60, ct);
+        InputHub.Foreground.Mouse.LeftButtonUp();
+        var endCursor = GetCursorPositionInCapture();
+        return (sentDeltaX, sentDeltaY, steps, startX, startY, endX, endY, endCursor.X - startCursor.X, endCursor.Y - startCursor.Y);
     }
 
-    private int[] GenerateSteps(int delta, int steps)
+    private static int GetMapDragStepCount(double moveMouseLength)
     {
-        double[] factors = new double[steps];
-        double sum = 0;
-        for (int i = 0; i < steps; i++)
+        if (moveMouseLength <= 0)
         {
-            factors[i] = Math.Cos(i * Math.PI / (2 * steps));
-            sum += factors[i];
+            return 3;
         }
 
-        int[] stepsArr = new int[steps];
-        int remaining = delta;
+        return Math.Clamp((int)Math.Ceiling(moveMouseLength / MapDragPixelsPerStep), 5, 60);
+    }
 
-        // 两阶段分配：基础值 + 余数补偿
-        for (int i = 0; i < steps; i++)
+    private static int[] GenerateSteps(int delta, int steps)
+    {
+        if (steps <= 1)
         {
-            double ratio = factors[i] / sum;
-            stepsArr[i] = (int)(delta * ratio); // 基础值
-            remaining -= stepsArr[i];
+            return [delta];
         }
 
-        int center = steps / 2;
-        for (int r = 0; r < Math.Abs(remaining); r++)
+        var fastSteps = Math.Clamp((int)Math.Ceiling(steps * MapDragFastStepRatio), 1, steps);
+        var slowSteps = steps - fastSteps;
+        if (slowSteps == 0)
         {
-            int target = (center + r) % steps; // 从中点开始螺旋分配
-            stepsArr[target] += remaining > 0 ? 1 : -1;
+            return DistributeSteps(delta, steps, _ => 1d);
         }
 
-        return stepsArr;
+        var fastDelta = (int)Math.Round(delta * MapDragFastDistanceRatio);
+        var slowDelta = delta - fastDelta;
+        var fastPart = DistributeSteps(fastDelta, fastSteps, _ => 1d);
+        var slowPart = DistributeSteps(
+            slowDelta,
+            slowSteps,
+            i =>
+            {
+                var t = slowSteps <= 1 ? 1d : i / (double)(slowSteps - 1);
+                return 0.2d + 0.8d * Math.Cos(t * Math.PI / 2d);
+            });
+
+        var result = new int[steps];
+        Array.Copy(fastPart, 0, result, 0, fastPart.Length);
+        Array.Copy(slowPart, 0, result, fastPart.Length, slowPart.Length);
+        return result;
+    }
+
+    private static int[] DistributeSteps(int delta, int steps, Func<int, double> weightFactory)
+    {
+        var result = new int[steps];
+        if (steps == 0)
+        {
+            return result;
+        }
+
+        var weights = new double[steps];
+        var sum = 0d;
+        for (var i = 0; i < steps; i++)
+        {
+            weights[i] = Math.Max(0.001d, weightFactory(i));
+            sum += weights[i];
+        }
+
+        var remaining = delta;
+        for (var i = 0; i < steps; i++)
+        {
+            result[i] = (int)(delta * weights[i] / sum);
+            remaining -= result[i];
+        }
+
+        for (var i = 0; i < Math.Abs(remaining); i++)
+        {
+            result[i % steps] += remaining > 0 ? 1 : -1;
+        }
+
+        return result;
+    }
+
+    private static double GetMoveDirectionCos(
+        double expectedDeltaX,
+        double expectedDeltaY,
+        double actualDeltaX,
+        double actualDeltaY)
+    {
+        var expectedLen = Math.Sqrt(expectedDeltaX * expectedDeltaX + expectedDeltaY * expectedDeltaY);
+        var actualLen = Math.Sqrt(actualDeltaX * actualDeltaX + actualDeltaY * actualDeltaY);
+        if (expectedLen <= 1 || actualLen <= 1)
+        {
+            return 1;
+        }
+
+        return (expectedDeltaX * actualDeltaX + expectedDeltaY * actualDeltaY) / (expectedLen * actualLen);
+    }
+
+    private static bool IsMapMoveRecognitionAnomaly(
+        double expectedMoveLen,
+        double actualMoveLen,
+        double moveRatio,
+        double moveDirectionCos,
+        double jumpDistance)
+    {
+        if (jumpDistance > Math.Max(200, expectedMoveLen * 2))
+        {
+            return true;
+        }
+
+        if (expectedMoveLen > 1200 && (moveRatio < 0.55 || moveRatio > 1.85))
+        {
+            return true;
+        }
+
+        return expectedMoveLen > 1200 && actualMoveLen > 120 && moveDirectionCos < 0.65;
     }
 
     public Point2f GetPositionFromBigMap(string mapName)
     {
         return GetBigMapCenterPoint(mapName);
+    }
+
+    private Point2f GetPositionFromBigMap(string mapName, Point2f expectedCenterPoint)
+    {
+        return GetBigMapCenterPoint(mapName, expectedCenterPoint);
     }
 
     public Point2f? GetPositionFromBigMapNullable(string mapName)
@@ -804,23 +2154,23 @@ public class TpTask
         {
             // 判断是否在地图界面
             using var ra = CaptureToRectArea();
-            using var mapScaleButtonRa = ra.Find(QuickTeleportAssets.Instance.MapScaleButtonRo);
+            using var mapScaleButtonRa = ra.Find(GetQuickTeleportRecognitionObject("MapScaleButton", ra));
             if (mapScaleButtonRa.IsExist())
             {
                 try
                 {
-                    rect = MapManager.GetMap(mapName, _mapMatchingMethod).GetBigMapRect(ra.CacheGreyMat);
+                    if (!TryGetBigMapRect(ra, mapName, out rect))
+                    {
+                        throw new RetryException("大地图范围识别失败");
+                    }
                 }
                 catch (Exception)
                 {
                     rect = default; // 发生异常视为识别失败
                 }
-                
+
                 if (rect == default)
                 {
-                    // 滚轮调整后再次识别
-                    Simulation.SendInput.Mouse.VerticalScroll(2);
-                    Sleep(500);
                     throw new RetryException("识别大地图位置失败");
                 }
             }
@@ -828,55 +2178,36 @@ public class TpTask
             {
                 throw new RetryException("当前不在地图界面");
             }
-        }, TimeSpan.FromMilliseconds(500), 5);
+        }, TimeSpan.FromMilliseconds(BigMapRectRetryIntervalMs), 5);
 
         if (rect == default)
         {
             throw new InvalidOperationException("多次重试后，识别大地图位置失败");
         }
 
-        Debug.WriteLine("识别大地图在全地图位置矩形：" + rect);
-        // 提瓦特大陆由于用的256的图，需要做特殊逻辑
-        if (mapName == MapTypes.Teyvat.ToString())
-        {
-            const int s = TeyvatMap.BigMap256ScaleTo2048; // 相对2048做8倍缩放
-            rect = new Rect(rect.X * s, rect.Y * s, rect.Width * s, rect.Height * s);
-        }
-
-        return MapManager.GetMap(mapName, _mapMatchingMethod).ConvertImageCoordinatesToGenshinMapCoordinates(rect)!.Value;
+        return rect;
     }
 
     public Point2f GetBigMapCenterPoint(string mapName)
     {
+        return GetBigMapCenterPoint(mapName, null);
+    }
+
+    private Point2f GetBigMapCenterPoint(string mapName, Point2f? expectedCenterPoint)
+    {
         // 判断是否在地图界面
         using var ra = CaptureToRectArea();
-        using var mapScaleButtonRa = ra.Find(QuickTeleportAssets.Instance.MapScaleButtonRo);
+        using var mapScaleButtonRa = ra.Find(GetQuickTeleportRecognitionObject("MapScaleButton", ra));
         if (mapScaleButtonRa.IsExist())
         {
-            Point2f p;
-            try
-            {
-                p = MapManager.GetMap(mapName, _mapMatchingMethod).GetBigMapPosition(ra.CacheGreyMat);
-            }
-            catch (Exception ex)
-            {
-                throw new MapPositionNotRecognizedException("大地图特征点匹配引发异常：" + ex.Message, ex);
-            }
+            var point = RecognizeBigMapCenterPoint(mapName, ra.CacheGreyMat, expectedCenterPoint);
 
-            if (p.IsEmpty())
+            if (point.IsEmpty())
             {
                 throw new MapPositionNotRecognizedException("大地图特征点匹配识别位置失败");
             }
 
-            Debug.WriteLine("识别大地图在全地图位置：" + p);
-            // 提瓦特大陆由于用的256的图，需要做特殊逻辑
-            var (x, y) = (p.X, p.Y);
-            if (mapName == MapTypes.Teyvat.ToString())
-            {
-                (x, y) = (p.X * TeyvatMap.BigMap256ScaleTo2048, p.Y * TeyvatMap.BigMap256ScaleTo2048);
-            }
-
-            return MapManager.GetMap(mapName, _mapMatchingMethod).ConvertImageCoordinatesToGenshinMapCoordinates(new Point2f(x, y))!.Value;
+            return point;
         }
         else
         {
@@ -884,16 +2215,102 @@ public class TpTask
         }
     }
 
+    private Point2f RecognizeBigMapCenterPoint(string mapName, Mat greyMat, Point2f? expectedCenterPoint = null)
+    {
+        Point2f imagePoint;
+        try
+        {
+            var map = MapManager.GetMap(mapName, _mapMatchingMethod);
+            imagePoint = expectedCenterPoint is Point2f expectedPoint
+                ? map.GetBigMapPosition(greyMat, map.ConvertGenshinMapCoordinatesToImageCoordinates(expectedPoint))
+                : map.GetBigMapPosition(greyMat);
+        }
+        catch (Exception ex)
+        {
+            throw new MapPositionNotRecognizedException("大地图特征点匹配引发异常：" + ex.Message, ex);
+        }
+
+        if (imagePoint.IsEmpty())
+        {
+            throw new MapPositionNotRecognizedException("大地图特征点匹配识别位置失败");
+        }
+
+        var (x, y) = (imagePoint.X, imagePoint.Y);
+        if (mapName == MapTypes.Teyvat.ToString())
+        {
+            (x, y) = (imagePoint.X * TeyvatMap.BigMap256ScaleTo2048, imagePoint.Y * TeyvatMap.BigMap256ScaleTo2048);
+        }
+
+        return MapManager.GetMap(mapName, _mapMatchingMethod)
+            .ConvertImageCoordinatesToGenshinMapCoordinates(new Point2f(x, y))!.Value;
+    }
+
+    private bool TryGetBigMapRect(
+        ImageRegion imageRegion,
+        string mapName,
+        out Rect bigMapInAllMapRect)
+    {
+        bigMapInAllMapRect = default;
+        try
+        {
+            var map = MapManager.GetMap(mapName, _mapMatchingMethod);
+            var imageRect = map.GetBigMapRect(imageRegion.CacheGreyMat);
+            if (!TryConvertBigMapImageRect(mapName, map, imageRect, out var recognizedRect))
+            {
+                return false;
+            }
+
+            bigMapInAllMapRect = recognizedRect;
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool TryConvertBigMapImageRect(
+        string mapName,
+        ISceneMap map,
+        Rect imageRect,
+        out Rect bigMapInAllMapRect)
+    {
+        bigMapInAllMapRect = default;
+        if (imageRect.Width <= 0 || imageRect.Height <= 0)
+        {
+            return false;
+        }
+
+        if (mapName == MapTypes.Teyvat.ToString())
+        {
+            const int scale = TeyvatMap.BigMap256ScaleTo2048;
+            imageRect = new Rect(
+                imageRect.X * scale,
+                imageRect.Y * scale,
+                imageRect.Width * scale,
+                imageRect.Height * scale);
+        }
+
+        var converted = map.ConvertImageCoordinatesToGenshinMapCoordinates(imageRect);
+        if (converted is not { } rect || rect.Width <= 0 || rect.Height <= 0)
+        {
+            return false;
+        }
+
+        bigMapInAllMapRect = rect;
+        return true;
+    }
+
     /// <summary>
     /// 当无法获取当前位置时，直接根据目标坐标强制计算并跃迁到对应区域的地图
     /// </summary>
-    private async Task ForceJumpToTargetArea(double x, double y, string mapName)
+    private async Task<Point2f?> ForceJumpToTargetArea(double x, double y, string mapName)
     {
         if (mapName == MapTypes.Teyvat.ToString())
         {
             string targetCountry = "当前位置";
             double minDistance = double.MaxValue;
-            foreach (var (country, position) in MapLazyAssets.Instance.CountryPositions)
+            foreach (var (country, position) in MapLazyAssets.Get().CountryPositions)
             {
                 var distance = Math.Sqrt(Math.Pow(position[0] - x, 2) + Math.Pow(position[1] - y, 2));
                 if (distance < minDistance)
@@ -906,12 +2323,69 @@ public class TpTask
             if (targetCountry != "当前位置")
             {
                 await SwitchArea(targetCountry);
+                if (TryGetCountryCenterPoint(targetCountry, out var centerPoint))
+                {
+                    return centerPoint;
+                }
             }
         }
         else
         {
             await SwitchArea(MapTypesExtensions.ParseFromName(mapName).GetDescription());
         }
+
+        return null;
+    }
+
+    private static bool TryGetCountryCenterPoint(string country, out Point2f centerPoint)
+    {
+        if (MapLazyAssets.Get().CountryPositions.TryGetValue(country, out var position) && position.Length >= 2)
+        {
+            centerPoint = new Point2f((float)position[0], (float)position[1]);
+            return true;
+        }
+
+        centerPoint = default;
+        return false;
+    }
+
+    private void RememberAreaSwitchCenterPoint(string areaName)
+    {
+        if (TryGetCountryCenterPoint(areaName, out var centerPoint))
+        {
+            _lastAreaSwitchCenterPoint = centerPoint;
+            _lastAreaSwitchCenterMapName = MapTypes.Teyvat.ToString();
+        }
+    }
+
+    private bool TryConsumeLastAreaSwitchCenterPoint(string mapName, out Point2f centerPoint)
+    {
+        if (TryGetRememberedAreaSwitchCenterPoint(mapName, out centerPoint))
+        {
+            ClearRememberedAreaSwitchCenterPoint();
+            return true;
+        }
+
+        return false;
+    }
+
+    private bool TryGetRememberedAreaSwitchCenterPoint(string mapName, out Point2f centerPoint)
+    {
+        if (_lastAreaSwitchCenterPoint is { } rememberedCenterPoint &&
+            string.Equals(_lastAreaSwitchCenterMapName, mapName, StringComparison.Ordinal))
+        {
+            centerPoint = rememberedCenterPoint;
+            return true;
+        }
+
+        centerPoint = default;
+        return false;
+    }
+
+    private void ClearRememberedAreaSwitchCenterPoint()
+    {
+        _lastAreaSwitchCenterPoint = null;
+        _lastAreaSwitchCenterMapName = null;
     }
 
     /// <summary>
@@ -930,7 +2404,7 @@ public class TpTask
         }
 
         // 按距离排序并选择前 n 个点
-        return MapLazyAssets.Instance.ScenesDic[mapName].Points
+        return MapLazyAssets.Get().ScenesDic[mapName].Points
             .OrderBy(tp => Math.Pow(tp.X - x, 2) + Math.Pow(tp.Y - y, 2))
             .Take(n)
             .ToList();
@@ -938,14 +2412,6 @@ public class TpTask
 
     public async Task<bool> SwitchRecentlyCountryMap(double x, double y, string? forceCountry = null)
     {
-        // 可能是地下地图，切换到地上地图
-        using var ra2 = CaptureToRectArea();
-        if (Bv.BigMapIsUnderground(ra2))
-        {
-            ra2.Find(_assets.MapUndergroundToGroundButtonRo).Click();
-            await Delay(200, ct);
-        }
-
         // 识别当前位置
         var minDistance = double.MaxValue;
         var bigMapCenterPointNullable = GetPositionFromBigMapNullable(MapTypes.Teyvat.ToString());
@@ -953,7 +2419,6 @@ public class TpTask
         if (bigMapCenterPointNullable != null)
         {
             var bigMapCenterPoint = bigMapCenterPointNullable.Value;
-            Logger.LogDebug("识别当前大地图位置：{Pos}", bigMapCenterPoint);
             minDistance = Math.Sqrt(Math.Pow(bigMapCenterPoint.X - x, 2) + Math.Pow(bigMapCenterPoint.Y - y, 2));
             if (minDistance < 50)
             {
@@ -963,7 +2428,7 @@ public class TpTask
         }
 
         string minCountry = "当前位置";
-        foreach (var (country, position) in MapLazyAssets.Instance.CountryPositions)
+        foreach (var (country, position) in MapLazyAssets.Get().CountryPositions)
         {
             var distance = Math.Sqrt(Math.Pow(position[0] - x, 2) + Math.Pow(position[1] - y, 2));
             if (distance < minDistance)
@@ -973,7 +2438,6 @@ public class TpTask
             }
         }
 
-        Logger.LogDebug("离目标传送点最近的区域是：{Country}", minCountry);
         if (minCountry != "当前位置")
         {
             if (forceCountry != null)
@@ -990,146 +2454,1114 @@ public class TpTask
 
     internal async Task SwitchArea(string areaName)
     {
-        GameCaptureRegion.GameRegionClick((rect, scale) => (rect.Width - 160 * scale, rect.Height - 60 * scale));
-        await Delay(300, ct);
-        using var ra = CaptureToRectArea();
-        var list = ra.FindMulti(new RecognitionObject
+        if (await TrySwitchArea(areaName))
         {
-            RecognitionType = RecognitionTypes.Ocr,
-            RegionOfInterest = new Rect(ra.Width * 2 / 3, 0, ra.Width / 3, ra.Height),
-            ReplaceDictionary = new Dictionary<string, string[]>
-            {
-                ["渊下宫"] = ["渊下宮"],
-            },
-        });
-        string minCountryLocalized = this.stringLocalizer.WithCultureGet(this.cultureInfo, areaName);
-        Region? matchRect = list.OrderByDescending(r => r.Y).FirstOrDefault(r => r.Text.Contains(minCountryLocalized));
-        if (matchRect == null)
-        {
-            Logger.LogWarning("切换区域失败：{Country}", areaName);
-            if (areaName == MapTypes.TheChasm.GetDescription() || areaName == MapTypes.Enkanomiya.GetDescription() || areaName == MapTypes.SeaOfBygoneEras.GetDescription() || areaName == MapTypes.AncientSacredMountain.GetDescription() || areaName == MapTypes.TempleOfSpace.GetDescription())
-            {
-                throw new Exception($"切换独立地图区域[{areaName}]失败");
-            }
-        }
-        else
-        {
-            matchRect.Click();
-            Logger.LogInformation("切换到区域：{Country}", areaName);
+            return;
         }
 
-        await Delay(500, ct);
-    }
-
-    public async Task Tp(string name)
-    {
-        // 通过大地图传送到指定传送点
-        await Delay(500, ct);
-    }
-
-    public async Task TpByF1(string name)
-    {
-        // 传送到指定传送点
-        await Delay(500, ct);
-    }
-
-    public async Task ClickTpPoint(ImageRegion imageRegion)
-    {
-        // 1.判断是否在地图界面
-        if (!Bv.IsInBigMapUi(imageRegion)) throw new RetryException("不在地图界面");
-
-        // 2. 判断是否已经点出传送按钮
-        var hasTeleportButton = CheckTeleportButton(imageRegion);
-        await Delay(50, ct);
-        if (hasTeleportButton) return;   // 可以传送了，结束
-        // 3. 没点出传送按钮，且不存在外部地图关闭按钮
-        // 说明只有两种可能，a. 点出来的是未激活传送点或者标点 b. 选择传送点选项列表
-        var mapCloseRa1 = imageRegion.Find(_assets.MapCloseButtonRo);
-        if (!mapCloseRa1.IsEmpty()) throw new TpPointNotActivate("传送点未激活或不存在");
-
-        // 4. 循环判断选项列表是否有传送点(未激活点位也在里面)
-        var hasMapChooseIcon = CheckMapChooseIcon(imageRegion);
-        // 没有传送点说明不是传送点
-        if (!hasMapChooseIcon) throw new TpPointNotActivate("选项列表不存在传送点");
-        var teleportButtonFound = await NewRetry.WaitForElementAppear(
-            _assets.TeleportButtonRo,
-            () => { },
-            ct,
-            6,
-            300
-        );
-        if (!teleportButtonFound) throw new TpPointNotActivate("选项列表的传送点未激活");
-        await NewRetry.WaitForElementDisappear(
-            _assets.TeleportButtonRo,
-            screen =>
-            {
-                screen.Find(_assets.TeleportButtonRo, ra =>
-                {
-                    ra.Click();
-                    ra.Dispose();
-                });
-            },
-            ct,
-            6,
-            300
-        );
-    }
-
-    private bool CheckTeleportButton(ImageRegion imageRegion)
-    {
-        var hasTeleportButton = false;
-        imageRegion.Find(_assets.TeleportButtonRo, ra =>
-        {
-            ra.Click();
-            hasTeleportButton = true;
-        });
-        return hasTeleportButton;
+        throw new Exception($"切换区域[{areaName}]失败");
     }
 
     /// <summary>
-    /// 全匹配一遍并进行文字识别
-    /// 60ms ~200ms
+    /// 地区中文名对应的游戏内显示文本。未登记的地区（如层岩巨渊等子地图）按原文匹配，与改造前行为一致。
     /// </summary>
-    /// <param name="imageRegion"></param>
-    /// <returns></returns>
-    private bool CheckMapChooseIcon(ImageRegion imageRegion)
+    private string GetAreaGameText(string areaName)
     {
-        var hasMapChooseIcon = false;
+        return AreaNameGameTextKeys.TryGetValue(areaName, out var key)
+            ? GameTextService.Instance.Get(key, gameLanguage)
+            : areaName;
+    }
 
-        // 全匹配一遍
-        var rResultList = MatchTemplateHelper.MatchMultiPicForOnePic(imageRegion.CacheGreyMat[_assets.MapChooseIconRoi], _assets.MapChooseIconGreyMatList);
-        // 按高度排序
-        if (rResultList.Count > 0)
+    private async Task<bool> TrySwitchArea(string areaName)
+    {
+        GameCaptureRegion.GameRegionClick((rect, scale) => (rect.Width - 160 * scale, rect.Height - 60 * scale));
+        await Delay(50, ct);
+        var minCountryLocalized = GetAreaGameText(areaName);
+        var candidatesText = "";
+        for (var attempt = 0; attempt < 19; attempt++)
         {
-            rResultList = [.. rResultList.OrderBy(x => x.Y)];
-            // 点击最高的
-            foreach (var iconRect in rResultList)
+            ct.ThrowIfCancellationRequested();
+            using var ra = CaptureToRectArea();
+            var list = FindSwitchAreaCandidates(ra);
+            candidatesText = FormatSwitchAreaCandidateTexts(list);
+            var matchRect = list
+                .OrderByDescending(r => r.Y)
+                .FirstOrDefault(r => IsSwitchAreaCandidateMatch(r.Text, minCountryLocalized, areaName));
+            if (matchRect != null)
             {
-                // 200宽度的文字区域
-                using var ra = imageRegion.DeriveCrop(_assets.MapChooseIconRoi.X + iconRect.X + iconRect.Width, _assets.MapChooseIconRoi.Y + iconRect.Y - 8, 200, iconRect.Height + 16);
-                using var textRegion = ra.Find(new RecognitionObject
+                var clickedCandidateRect = new Rect(matchRect.X, matchRect.Y, matchRect.Width, matchRect.Height);
+                matchRect.Click();
+                await Delay(50, ct);
+                await WaitForAreaSelectionApplied(areaName, minCountryLocalized, clickedCandidateRect);
+                RememberAreaSwitchCenterPoint(areaName);
+                Logger.LogInformation("切换到区域：{Country}", areaName);
+                return true;
+            }
+
+            if (attempt + 1 < 19)
+            {
+                await Delay(80, ct);
+            }
+        }
+
+        Logger.LogWarning(
+            "切换区域失败：{Country}，OCR候选：{Candidates}",
+            areaName,
+            string.IsNullOrWhiteSpace(candidatesText) ? "无" : candidatesText);
+        return false;
+    }
+
+    private async Task WaitForAreaSelectionApplied(
+        string areaName,
+        string localizedAreaName,
+        Rect clickedCandidateRect)
+    {
+        var consecutiveMissingChecks = 0;
+        for (var attempt = 0; attempt < 8; attempt++)
+        {
+            ct.ThrowIfCancellationRequested();
+            using var capture = CaptureToRectArea();
+            var clickedCandidateStillVisible = FindSwitchAreaCandidates(capture).Any(candidate =>
+                IsSwitchAreaCandidateMatch(candidate.Text, localizedAreaName, areaName) &&
+                IsSameSwitchAreaCandidatePosition(clickedCandidateRect, candidate));
+
+            if (!clickedCandidateStillVisible &&
+                attempt >= 2)
+            {
+                consecutiveMissingChecks++;
+                if (consecutiveMissingChecks >= 2)
                 {
-                    // RecognitionType = RecognitionTypes.Ocr,
-                    RecognitionType = RecognitionTypes.ColorRangeAndOcr,
-                    LowerColor = new Scalar(249, 249, 249), // 只取白色文字
-                    UpperColor = new Scalar(255, 255, 255),
-                });
-                if (string.IsNullOrEmpty(textRegion.Text) || textRegion.Text.Length == 1)
+                    return;
+                }
+            }
+            else
+            {
+                consecutiveMissingChecks = 0;
+            }
+
+            if (attempt + 1 < 8)
+            {
+                await Delay(80, ct);
+            }
+        }
+
+        Logger.LogDebug("区域选择动画等待达到上限：{Country}", areaName);
+    }
+
+    private static bool IsSameSwitchAreaCandidatePosition(Rect clickedCandidateRect, Region candidate)
+    {
+        var tolerance = Math.Max(24d, clickedCandidateRect.Height * 1.5d);
+        var clickedCenterX = clickedCandidateRect.X + clickedCandidateRect.Width / 2d;
+        var clickedCenterY = clickedCandidateRect.Y + clickedCandidateRect.Height / 2d;
+        var candidateCenterX = candidate.X + candidate.Width / 2d;
+        var candidateCenterY = candidate.Y + candidate.Height / 2d;
+        return Math.Abs(clickedCenterX - candidateCenterX) <= tolerance &&
+               Math.Abs(clickedCenterY - candidateCenterY) <= tolerance;
+    }
+
+    private List<Region> FindSwitchAreaCandidates(ImageRegion imageRegion)
+    {
+        return imageRegion.FindMulti(new RecognitionObject
+        {
+            RecognitionType = RecognitionTypes.Ocr,
+            RegionOfInterest = new Rect(imageRegion.Width * 2 / 3, 0, imageRegion.Width / 3, imageRegion.Height),
+            ReplaceDictionary = GetSwitchAreaOcrReplaceDictionary(),
+        });
+    }
+
+    private static Dictionary<string, string[]> GetSwitchAreaOcrReplaceDictionary()
+    {
+        return new Dictionary<string, string[]>
+        {
+            ["渊下宫"] = ["渊下宮"],
+            ["蒙德"] = ["蒙徳"],
+            ["纳塔"] = ["娜塔"],
+        };
+    }
+
+    private static bool IsSwitchAreaCandidateMatch(string candidateText, string localizedAreaName, string areaName)
+    {
+        var normalizedCandidate = NormalizeSwitchAreaCandidateText(candidateText);
+        return normalizedCandidate.Contains(NormalizeSwitchAreaCandidateText(localizedAreaName)) ||
+               normalizedCandidate.Contains(NormalizeSwitchAreaCandidateText(areaName));
+    }
+
+    private static string NormalizeSwitchAreaCandidateText(string text)
+    {
+        return StringUtils.RemoveAllSpace(text)
+            .Replace("\"", "")
+            .Replace("“", "")
+            .Replace("”", "")
+            .Replace("「", "")
+            .Replace("」", "");
+    }
+
+    private static string FormatSwitchAreaCandidateTexts(List<Region> candidates)
+    {
+        return string.Join(
+            " / ",
+            candidates
+                .Select(candidate => NormalizeSwitchAreaCandidateText(candidate.Text))
+                .Where(text => !string.IsNullOrWhiteSpace(text))
+                .Distinct()
+                .Take(12));
+    }
+
+    private async Task SwitchToGroundMapLayerIfNeeded()
+    {
+        var layerSwitchClicked = false;
+        var groundLayerClicked = false;
+        // 图层按钮的出现、展开和选中都有固定时长的界面动画，不能随传送操作速度缩短。
+        for (var attempt = 0; attempt < 38; attempt++)
+        {
+            using var capture = CaptureToRectArea();
+            using var groundButton = capture.Find(
+                GetQuickTeleportRecognitionObject("MapUndergroundToGroundButton", capture));
+            if (!groundLayerClicked && groundButton.IsExist())
+            {
+                groundButton.Click();
+                capture.MoveTo(capture.Width / 2, capture.Height / 2);
+                groundLayerClicked = true;
+            }
+            else
+            {
+                using var undergroundButton = capture.Find(
+                    GetQuickTeleportRecognitionObject("MapUndergroundSwitchButton", capture));
+                var isUnderground = undergroundButton.IsExist();
+
+                if (groundLayerClicked)
+                {
+                    if (!isUnderground)
+                    {
+                        return;
+                    }
+                }
+                else if (!isUnderground)
+                {
+                    if (!layerSwitchClicked && attempt >= 2)
+                    {
+                        return;
+                    }
+                }
+                else if (!layerSwitchClicked)
+                {
+                    undergroundButton.Click();
+                    capture.MoveTo(capture.Width / 2, capture.Height / 2);
+                    layerSwitchClicked = true;
+                }
+            }
+
+            if (attempt + 1 < 38)
+            {
+                await Delay(80, ct);
+            }
+        }
+
+        Logger.LogWarning("切换到地表地图后校验超时");
+        throw new TimeoutException("切换到地表地图后校验超时");
+    }
+
+    private async Task<TeleportPanelResult> HandleTeleportPanel(
+        ImageRegion imageRegion,
+        GiTpPosition? targetTp)
+    {
+        // 1. 判断是否在地图界面；已离开大地图视为传送已确认。
+        var isInBigMapUi = Bv.IsInBigMapUi(imageRegion);
+        if (!isInBigMapUi)
+        {
+            return TeleportPanelResult.Confirmed;
+        }
+
+        // 2. 判断是否已经点出传送按钮。
+        var teleportButton = imageRegion.Find(GetQuickTeleportRecognitionObject("TeleportButton", imageRegion));
+        using var ownedTeleportButton = teleportButton;
+        if (!teleportButton.IsEmpty())
+        {
+            await PressTeleportConfirmKey();
+            return TeleportPanelResult.Confirmed; // 可以传送了，结束
+        }
+
+        // 3. 没点出传送按钮：可能是未激活点/标点的详情面板，或选择传送点选项列表。
+        //    先识别并点击与目标匹配的候选；本帧没有有效候选则继续等待，
+        //    避免把地图 UI 误匹配当候选点。超时后由调用方视为面板未打开。
+        var candidate = await TryClickMapChooseCandidate(imageRegion, targetTp);
+        if (candidate == null)
+        {
+            return TeleportPanelResult.Waiting;
+        }
+
+        // 4. 已点选项列表中的传送点（未激活点位也会出现在列表里），等待传送按钮。
+        for (var clickAttempt = 1; clickAttempt <= MapChooseCandidateClickRetryCount; clickAttempt++)
+        {
+            var result = await WaitAndPressTeleportConfirm(targetTp);
+            if (result == TeleportPanelResult.Confirmed)
+            {
+                return result;
+            }
+
+            Logger.LogWarning(
+                "地图候选点击 #{Attempt} 未生效：type={IconType} text={Text}，候选列表仍然存在",
+                clickAttempt,
+                candidate.IconType,
+                string.IsNullOrWhiteSpace(candidate.Text) ? "未识别" : candidate.Text);
+            if (clickAttempt >= MapChooseCandidateClickRetryCount)
+            {
+                return TeleportPanelResult.RetryPoint;
+            }
+
+            using var retryCapture = CaptureToRectArea();
+            candidate = await TryClickMapChooseCandidate(retryCapture, targetTp);
+            if (candidate == null)
+            {
+                // 重试时列表已消失或不再有匹配项：当成未激活点/标点，换点重试。
+                return TeleportPanelResult.RetryPoint;
+            }
+
+        }
+
+        return TeleportPanelResult.RetryPoint;
+    }
+
+    private async Task<TeleportPanelResult> WaitAndPressTeleportConfirm(GiTpPosition? targetTp)
+    {
+        var candidateVerificationCountdown = 8;
+        for (var attempt = 0; attempt < 63; attempt++)
+        {
+            await Delay(80, ct);
+
+            var screen = CaptureToRectArea();
+            using var ownedScreen = screen;
+            var isInBigMapUi = Bv.IsInBigMapUi(screen);
+
+            if (!isInBigMapUi)
+            {
+                return TeleportPanelResult.Confirmed;
+            }
+
+            // 点完候选后出现传送按钮，或选项本身就是可传送点。
+            var teleportButton = screen.Find(GetQuickTeleportRecognitionObject("TeleportButton", screen));
+            using var ownedTeleportButton = teleportButton;
+            if (!teleportButton.IsEmpty())
+            {
+                await PressTeleportConfirmKey();
+                return TeleportPanelResult.Confirmed;
+            }
+
+            candidateVerificationCountdown--;
+            if (candidateVerificationCountdown == 0)
+            {
+                // 同一截图识别一次即可；列表仍在则点击未生效（点了未激活项或点空）。
+                if (GetPreferredMapChooseCandidate(screen, targetTp) != null)
+                {
+                    return TeleportPanelResult.RetryPoint;
+                }
+
+                candidateVerificationCountdown = 2;
+            }
+        }
+
+        return TeleportPanelResult.RetryPoint;
+    }
+
+    private async Task PressTeleportConfirmKey()
+    {
+        InputHub.Foreground.Keyboard.KeyPress(User32.VK.VK_F);
+        await Delay(30, ct);
+    }
+
+    private List<NearbyMapIcon> GetMapIconsInRect(
+        ImageRegion imageRegion,
+        Rect searchRect,
+        double targetX,
+        double targetY,
+        double maxDistance,
+        IReadOnlySet<string>? allowedIconTypes = null)
+    {
+        var result = new List<NearbyMapIcon>();
+        using var searchGrey = new Mat(imageRegion.CacheGreyMat, searchRect);
+        for (var i = 0; i < _assets.MapChooseIconGreyMatList.Count; i++)
+        {
+            var template = _assets.MapChooseIconGreyMatList[i];
+            if (template.Empty())
+            {
+                continue;
+            }
+
+            var iconFileName = GetMapChooseIconFileName(_assets.MapChooseIconRoList[i]);
+            var iconType = GetMapChooseIconType(iconFileName);
+            if (allowedIconTypes is not null && !allowedIconTypes.Contains(iconType))
+            {
+                continue;
+            }
+
+            var threshold = Math.Min(_assets.MapChooseIconRoList[i].Threshold, NearbyMapIconTemplateThreshold);
+            var iconRects = MatchTemplateHelper.MatchOnePicForOnePic(searchGrey, template, null, threshold);
+            foreach (var relativeIconRect in iconRects)
+            {
+                var rect = new Rect(
+                    searchRect.X + relativeIconRect.X,
+                    searchRect.Y + relativeIconRect.Y,
+                    relativeIconRect.Width,
+                    relativeIconRect.Height);
+                var centerX = rect.X + rect.Width / 2d;
+                var centerY = rect.Y + rect.Height / 2d;
+                var distance = GetDistance(centerX, centerY, targetX, targetY);
+                if (distance > maxDistance || !IsScreenPointInMapIconSearchArea(imageRegion, centerX, centerY))
                 {
                     continue;
                 }
 
-                Logger.LogInformation("传送：点击 {Option}", textRegion.Text.Replace(">", ""));
-                var time = TaskContext.Instance().Config.QuickTeleportConfig.TeleportListClickDelay;
-                time = time < 500 ? 500 : time;
-                Thread.Sleep(time);
-                ra.Click();
-                hasMapChooseIcon = true;
-                break;
+                AddNearbyMapIcon(result, new NearbyMapIcon
+                {
+                    IconTypes = new HashSet<string>(StringComparer.Ordinal) { iconType },
+                    Rect = rect,
+                    CenterX = centerX,
+                    CenterY = centerY,
+                    DistanceToTarget = distance,
+                });
             }
         }
 
-        return hasMapChooseIcon;
+        var ordered = result
+            .OrderBy(x => x.CenterY)
+            .ThenBy(x => x.CenterX)
+            .ToList();
+
+        return ordered;
+    }
+
+    private bool IsScreenPointInMapIconSearchArea(ImageRegion imageRegion, double x, double y)
+    {
+        return IsScreenPointInMapIconSearchArea(imageRegion.SrcMat.Width, imageRegion.SrcMat.Height, x, y);
+    }
+
+    private bool IsScreenPointInMapIconSearchArea(int width, int height, double x, double y)
+    {
+        var safeMargin = MapClickSafeMargin * _zoomOutMax1080PRatio;
+        if (x < safeMargin ||
+            y < safeMargin ||
+            x > width - safeMargin ||
+            y > height - safeMargin)
+        {
+            return false;
+        }
+
+        return !(x < MapUiForbiddenAreaWidth * _zoomOutMax1080PRatio && y < MapUiForbiddenAreaHeight * _zoomOutMax1080PRatio);
+    }
+
+    private double GetNearbyMapIconPatternSearchRadius(double nearestNeighborScreenDistance = double.NaN)
+    {
+        var minRadius = Math.Max(120, NearbyMapIconPatternMinSearchRadius * _zoomOutMax1080PRatio);
+        var maxRadius = Math.Max(minRadius, NearbyMapIconPatternMaxSearchRadius * _zoomOutMax1080PRatio);
+        if (!IsFinite(nearestNeighborScreenDistance) || nearestNeighborScreenDistance <= 0)
+        {
+            return minRadius;
+        }
+
+        var neighborPatternRadius = nearestNeighborScreenDistance * NearbyMapIconPatternNeighborDistanceRatio;
+        return Math.Min(maxRadius, Math.Max(minRadius, neighborPatternRadius));
+    }
+
+    private bool TryGetAbsoluteTeleportClickPosition(
+        ImageRegion imageRegion,
+        TeleportTargetContext target,
+        TeleportClickView clickView,
+        out double clickX,
+        out double clickY,
+        out string failureReason,
+        out AbsoluteMapClickFailure failure)
+    {
+        var expectedIcons = GetVisibleExpectedMapIcons(target.MapName, clickView.BigMapInAllMapRect);
+        var observedIcons = GetVisibleMapIcons(
+            imageRegion,
+            clickView.ClickX,
+            clickView.ClickY,
+            expectedIcons);
+        var alignment = EstimateAbsoluteMapIconAlignment(expectedIcons, observedIcons);
+        (clickX, clickY) = alignment.Transform.Apply(clickView.ClickX, clickView.ClickY);
+
+        var uncertainty = GetAbsoluteMapClickUncertainty(alignment);
+        var targetCorrection = GetDistance(clickView.ClickX, clickView.ClickY, clickX, clickY);
+        var maxAllowedUncertainty = IsFinite(clickView.NearestNeighborScreenDistance) &&
+                                    clickView.NearestNeighborScreenDistance > 0
+            ? Math.Max(8d * _zoomOutMax1080PRatio,
+                clickView.NearestNeighborScreenDistance * AbsoluteMapClickNeighborErrorRatio)
+            : double.PositiveInfinity;
+
+        if (!IsGameRegionPointInClickableArea(clickX, clickY, clickView.RequiredVisibleRadius))
+        {
+            failureReason = "校正后的目标坐标不在可点击区域";
+            failure = AbsoluteMapClickFailure.OutsideClickableArea;
+        }
+        else if (uncertainty > maxAllowedUncertainty)
+        {
+            failureReason = $"地图定位精度不足：uncertainty={uncertainty:0.0}, allowed={maxAllowedUncertainty:0.0}";
+            failure = AbsoluteMapClickFailure.InsufficientPrecision;
+        }
+        else if (targetCorrection > maxAllowedUncertainty)
+        {
+            failureReason = $"地图校正量超过相邻点安全距离：correction={targetCorrection:0.0}, allowed={maxAllowedUncertainty:0.0}";
+            failure = AbsoluteMapClickFailure.NeighborSafetyDistance;
+        }
+        else
+        {
+            failureReason = string.Empty;
+            failure = AbsoluteMapClickFailure.None;
+        }
+
+        return failureReason.Length == 0;
+    }
+
+    private List<ExpectedVisibleMapIcon> GetVisibleExpectedMapIcons(string mapName, Rect bigMapInAllMapRect)
+    {
+        if (!MapLazyAssets.Get().ScenesDic.TryGetValue(mapName, out var scene))
+        {
+            return [];
+        }
+
+        var result = new List<ExpectedVisibleMapIcon>();
+        foreach (var tp in scene.Points)
+        {
+            if (!bigMapInAllMapRect.Contains(tp.X, tp.Y))
+            {
+                continue;
+            }
+
+            var iconTypes = GetMapIconTypesForTargetType(tp.Type ?? string.Empty);
+            if (iconTypes.Count == 0)
+            {
+                continue;
+            }
+
+            var (screenX, screenY) = ConvertToGameRegionPosition(mapName, bigMapInAllMapRect, tp.X, tp.Y);
+            if (!IsScreenPointInMapIconSearchArea(_captureRect.Width, _captureRect.Height, screenX, screenY))
+            {
+                continue;
+            }
+
+            result.Add(new ExpectedVisibleMapIcon
+            {
+                Tp = tp,
+                ScreenX = screenX,
+                ScreenY = screenY,
+                IconTypes = new HashSet<string>(iconTypes, StringComparer.Ordinal),
+            });
+        }
+
+        return result;
+    }
+
+    private List<NearbyMapIcon> GetVisibleMapIcons(
+        ImageRegion imageRegion,
+        double targetX,
+        double targetY,
+        IReadOnlyCollection<ExpectedVisibleMapIcon> expectedIcons)
+    {
+        var allowedIconTypes = expectedIcons
+            .SelectMany(x => x.IconTypes)
+            .ToHashSet(StringComparer.Ordinal);
+        if (allowedIconTypes.Count == 0)
+        {
+            return [];
+        }
+
+        var searchRect = new Rect(0, 0, imageRegion.Width, imageRegion.Height);
+        return GetMapIconsInRect(
+            imageRegion,
+            searchRect,
+            targetX,
+            targetY,
+            double.PositiveInfinity,
+            allowedIconTypes);
+    }
+
+    private AbsoluteMapIconAlignment EstimateAbsoluteMapIconAlignment(
+        List<ExpectedVisibleMapIcon> expectedIcons,
+        List<NearbyMapIcon> observedIcons)
+    {
+        var identity = MapProjectionTransform.Identity;
+        var inlierRadius = AbsoluteMapIconInlierRadius * _zoomOutMax1080PRatio;
+        var identityPairs = AssignAbsoluteMapIcons(expectedIcons, observedIcons, identity, inlierRadius);
+        if (expectedIcons.Count == 0 || observedIcons.Count == 0)
+        {
+            return CreateAbsoluteMapIconAlignment(identity, identityPairs);
+        }
+
+        var hypotheses = BuildAbsoluteMapIconTranslationHypotheses(expectedIcons, observedIcons);
+        var bestTransform = identity;
+        var bestPairs = identityPairs;
+        foreach (var hypothesis in hypotheses)
+        {
+            var pairs = AssignAbsoluteMapIcons(expectedIcons, observedIcons, hypothesis, inlierRadius);
+            if (IsBetterAbsoluteMapIconAlignment(hypothesis, pairs, bestTransform, bestPairs))
+            {
+                bestTransform = hypothesis;
+                bestPairs = pairs;
+            }
+        }
+
+        var correctionDistance = GetDistance(0, 0, bestTransform.OffsetX, bestTransform.OffsetY);
+        var maxSinglePointCorrection = 8d * _zoomOutMax1080PRatio;
+        var maxTwoPointCorrection = 10d * _zoomOutMax1080PRatio;
+        if (bestPairs.Count == 0 ||
+            (bestPairs.Count == 1 && correctionDistance > maxSinglePointCorrection) ||
+            (bestPairs.Count == 2 && correctionDistance > maxTwoPointCorrection))
+        {
+            return CreateAbsoluteMapIconAlignment(identity, identityPairs);
+        }
+
+        var refinedTransform = RefineAbsoluteMapIconTransform(bestPairs);
+        var refinedPairs = AssignAbsoluteMapIcons(expectedIcons, observedIcons, refinedTransform, inlierRadius);
+        if (IsBetterAbsoluteMapIconAlignment(refinedTransform, refinedPairs, bestTransform, bestPairs))
+        {
+            bestTransform = refinedTransform;
+            bestPairs = refinedPairs;
+        }
+
+        return CreateAbsoluteMapIconAlignment(bestTransform, bestPairs);
+    }
+
+    private List<MapProjectionTransform> BuildAbsoluteMapIconTranslationHypotheses(
+        List<ExpectedVisibleMapIcon> expectedIcons,
+        List<NearbyMapIcon> observedIcons)
+    {
+        var maxCorrection = AbsoluteMapIconMaxCorrection * _zoomOutMax1080PRatio;
+        var bucketSize = Math.Max(1d, AbsoluteMapIconOffsetBucketSize * _zoomOutMax1080PRatio);
+        var buckets = new Dictionary<(int X, int Y), List<(double X, double Y)>>();
+        foreach (var expected in expectedIcons)
+        {
+            foreach (var observed in observedIcons)
+            {
+                if (!IsAbsoluteMapIconTypeCompatible(expected, observed))
+                {
+                    continue;
+                }
+
+                var offsetX = observed.CenterX - expected.ScreenX;
+                var offsetY = observed.CenterY - expected.ScreenY;
+                if (Math.Abs(offsetX) > maxCorrection || Math.Abs(offsetY) > maxCorrection)
+                {
+                    continue;
+                }
+
+                var key = (
+                    (int)Math.Round(offsetX / bucketSize),
+                    (int)Math.Round(offsetY / bucketSize));
+                if (!buckets.TryGetValue(key, out var offsets))
+                {
+                    offsets = [];
+                    buckets[key] = offsets;
+                }
+
+                offsets.Add((offsetX, offsetY));
+            }
+        }
+
+        return buckets.Values
+            .OrderByDescending(offsets => offsets.Count)
+            .ThenBy(offsets => offsets.Average(offset => GetDistance(0, 0, offset.X, offset.Y)))
+            .Take(AbsoluteMapIconMaxTranslationHypotheses)
+            .Select(offsets => new MapProjectionTransform(
+                1d,
+                1d,
+                offsets.Average(offset => offset.X),
+                offsets.Average(offset => offset.Y)))
+            .Prepend(MapProjectionTransform.Identity)
+            .Distinct()
+            .ToList();
+    }
+
+    private List<AbsoluteMapIconPair> AssignAbsoluteMapIcons(
+        List<ExpectedVisibleMapIcon> expectedIcons,
+        List<NearbyMapIcon> observedIcons,
+        MapProjectionTransform transform,
+        double maxError)
+    {
+        if (expectedIcons.Count == 0 || observedIcons.Count == 0)
+        {
+            return [];
+        }
+
+        var rowCount = expectedIcons.Count;
+        var observedColumnCount = observedIcons.Count;
+        var columnCount = observedColumnCount + rowCount;
+        var costs = new int[rowCount, columnCount];
+        for (var row = 0; row < rowCount; row++)
+        {
+            var expected = expectedIcons[row];
+            var (expectedX, expectedY) = transform.Apply(expected.ScreenX, expected.ScreenY);
+            for (var column = 0; column < observedColumnCount; column++)
+            {
+                var observed = observedIcons[column];
+                if (!IsAbsoluteMapIconTypeCompatible(expected, observed))
+                {
+                    costs[row, column] = AbsoluteMapIconInvalidCost;
+                    continue;
+                }
+
+                var error = GetDistance(expectedX, expectedY, observed.CenterX, observed.CenterY);
+                costs[row, column] = error <= maxError
+                    ? Math.Min(AbsoluteMapIconDummyCost - 1, (int)Math.Round(error * AbsoluteMapIconCostScale))
+                    : AbsoluteMapIconInvalidCost;
+            }
+
+            for (var column = observedColumnCount; column < columnCount; column++)
+            {
+                costs[row, column] = AbsoluteMapIconDummyCost;
+            }
+        }
+
+        var assignments = global::HungarianAlgorithm.HungarianAlgorithm.FindAssignments(costs);
+        var result = new List<AbsoluteMapIconPair>();
+        for (var row = 0; row < assignments.Length && row < rowCount; row++)
+        {
+            var column = assignments[row];
+            if (column < 0 || column >= observedColumnCount || costs[row, column] >= AbsoluteMapIconDummyCost)
+            {
+                continue;
+            }
+
+            var expected = expectedIcons[row];
+            var observed = observedIcons[column];
+            var (expectedX, expectedY) = transform.Apply(expected.ScreenX, expected.ScreenY);
+            result.Add(new AbsoluteMapIconPair
+            {
+                Expected = expected,
+                Observed = observed,
+                Error = GetDistance(expectedX, expectedY, observed.CenterX, observed.CenterY),
+            });
+        }
+
+        return result;
+    }
+
+    private static bool IsAbsoluteMapIconTypeCompatible(
+        ExpectedVisibleMapIcon expected,
+        NearbyMapIcon observed)
+    {
+        return expected.IconTypes.Overlaps(observed.IconTypes);
+    }
+
+    private static bool IsBetterAbsoluteMapIconAlignment(
+        MapProjectionTransform candidateTransform,
+        List<AbsoluteMapIconPair> candidatePairs,
+        MapProjectionTransform currentTransform,
+        List<AbsoluteMapIconPair> currentPairs)
+    {
+        if (candidatePairs.Count != currentPairs.Count)
+        {
+            return candidatePairs.Count > currentPairs.Count;
+        }
+
+        var candidateError = candidatePairs.Count == 0 ? double.MaxValue : candidatePairs.Average(pair => pair.Error);
+        var currentError = currentPairs.Count == 0 ? double.MaxValue : currentPairs.Average(pair => pair.Error);
+        if (Math.Abs(candidateError - currentError) > 0.25d)
+        {
+            return candidateError < currentError;
+        }
+
+        var candidateCorrection = GetDistance(0, 0, candidateTransform.OffsetX, candidateTransform.OffsetY);
+        var currentCorrection = GetDistance(0, 0, currentTransform.OffsetX, currentTransform.OffsetY);
+        return candidateCorrection < currentCorrection;
+    }
+
+    private static MapProjectionTransform RefineAbsoluteMapIconTransform(List<AbsoluteMapIconPair> pairs)
+    {
+        var offsetX = GetMedian(pairs.Select(pair => pair.Observed.CenterX - pair.Expected.ScreenX));
+        var offsetY = GetMedian(pairs.Select(pair => pair.Observed.CenterY - pair.Expected.ScreenY));
+        return new MapProjectionTransform(1d, 1d, offsetX, offsetY);
+    }
+
+    private static AbsoluteMapIconAlignment CreateAbsoluteMapIconAlignment(
+        MapProjectionTransform transform,
+        List<AbsoluteMapIconPair> pairs)
+    {
+        return new AbsoluteMapIconAlignment
+        {
+            Transform = transform,
+            Pairs = pairs,
+            MeanError = pairs.Count == 0 ? 0d : pairs.Average(pair => pair.Error),
+        };
+    }
+
+    private double GetAbsoluteMapClickUncertainty(AbsoluteMapIconAlignment alignment)
+    {
+        var scale = _zoomOutMax1080PRatio;
+        return alignment.Pairs.Count switch
+        {
+            0 => AbsoluteMapClickBaseUncertainty * scale,
+            1 => Math.Max(10d * scale, alignment.MeanError + 6d * scale),
+            2 => Math.Max(7d * scale, alignment.MeanError + 4d * scale),
+            _ => Math.Max(4d * scale, alignment.MeanError + 3d * scale),
+        };
+    }
+
+    private static double GetMedian(IEnumerable<double> values)
+    {
+        var ordered = values.OrderBy(value => value).ToList();
+        if (ordered.Count == 0)
+        {
+            return 0d;
+        }
+
+        var middle = ordered.Count / 2;
+        return ordered.Count % 2 == 0
+            ? (ordered[middle - 1] + ordered[middle]) / 2d
+            : ordered[middle];
+    }
+
+    private List<string> GetMapIconTypesForTargetType(string targetType)
+    {
+        if (string.IsNullOrEmpty(targetType))
+        {
+            return [];
+        }
+
+        return _assets.MapChooseIconRoList
+            .Select(ro => GetMapChooseIconType(GetMapChooseIconFileName(ro)))
+            .Distinct(StringComparer.Ordinal)
+            .Where(iconType => IsMapChooseIconTypeMatch(iconType, targetType))
+            .ToList();
+    }
+
+    private static void AddNearbyMapIcon(List<NearbyMapIcon> icons, NearbyMapIcon newIcon)
+    {
+        const double sameIconMaxDistance = 18;
+        var sameIcon = icons.FirstOrDefault(icon => GetDistance(icon.CenterX, icon.CenterY, newIcon.CenterX, newIcon.CenterY) <= sameIconMaxDistance);
+        if (sameIcon == null)
+        {
+            icons.Add(newIcon);
+            return;
+        }
+
+        sameIcon.IconTypes.UnionWith(newIcon.IconTypes);
+
+        if (newIcon.DistanceToTarget < sameIcon.DistanceToTarget)
+        {
+            newIcon.IconTypes.UnionWith(sameIcon.IconTypes);
+            icons.Remove(sameIcon);
+            icons.Add(newIcon);
+        }
+    }
+
+    /// <summary>
+    /// 识别候选列表一次并点击；模板/OCR 对同一帧结果确定，不做稳定复检。
+    /// </summary>
+    private async Task<MapChooseCandidate?> TryClickMapChooseCandidate(
+        ImageRegion imageRegion,
+        GiTpPosition? targetTp)
+    {
+        var candidate = GetPreferredMapChooseCandidate(imageRegion, targetTp);
+        if (candidate == null)
+        {
+            return null;
+        }
+
+        await ClickMapChooseCandidate(imageRegion, candidate);
+        return candidate;
+    }
+
+    private MapChooseCandidate? GetPreferredMapChooseCandidate(
+        ImageRegion imageRegion,
+        GiTpPosition? targetTp)
+    {
+        // 图标+文字行优先；匹配不到再按目标名称扫整列 OCR。
+        var candidates = GetMapChooseCandidates(imageRegion);
+        if (candidates.Count > 0)
+        {
+            return ChooseMapCandidate(candidates, targetTp);
+        }
+
+        return GetMapChooseCandidateByTargetText(imageRegion, targetTp);
+    }
+
+    private MapChooseCandidate? GetMapChooseCandidateByTargetText(
+        ImageRegion imageRegion,
+        GiTpPosition? targetTp)
+    {
+        if (targetTp == null)
+        {
+            return null;
+        }
+
+        var targetName = NormalizeCandidateText(targetTp.Name ?? string.Empty);
+        if (string.IsNullOrEmpty(targetName))
+        {
+            return null;
+        }
+
+        // 图标匹配失败时的回退：候选列 220 宽范围内 OCR，必须唯一命中目标名称。
+        var assetScale = imageRegion.Width / 1920d;
+        var textSearchRect = new Rect(
+            _assets.MapChooseIconRoi.Right - (int)Math.Round(12 * assetScale),
+            _assets.MapChooseIconRoi.Y,
+            (int)Math.Round(220 * assetScale),
+            _assets.MapChooseIconRoi.Height).ClampTo(imageRegion.SrcMat);
+        if (textSearchRect.Width <= 0 || textSearchRect.Height <= 0)
+        {
+            return null;
+        }
+
+        var textRegions = imageRegion.FindMulti(RecognitionObject.Ocr(textSearchRect));
+
+        try
+        {
+            var matchedRegions = textRegions
+                .Where(region =>
+                {
+                    var optionName = NormalizeCandidateText(region.Text);
+                    return !string.IsNullOrEmpty(optionName) && region.Text.Length < 10 &&
+                           (optionName == targetName || optionName.Contains(targetName) || targetName.Contains(optionName));
+                })
+                .ToList();
+            if (matchedRegions.Count != 1)
+            {
+                return null;
+            }
+
+            var matchedRegion = matchedRegions[0];
+            var horizontalPadding = (int)Math.Round(12 * assetScale);
+            var verticalPadding = (int)Math.Round(8 * assetScale);
+            var minClickWidth = (int)Math.Round(220 * assetScale);
+            var textRect = matchedRegion.ToRect().ClampTo(imageRegion.SrcMat);
+            var clickRect = new Rect(
+                textRect.X - horizontalPadding,
+                textRect.Y - verticalPadding,
+                Math.Max(minClickWidth, textRect.Width + horizontalPadding * 2),
+                textRect.Height + verticalPadding * 2).ClampTo(imageRegion.SrcMat);
+
+            return new MapChooseCandidate
+            {
+                IconFileName = string.Empty,
+                IconType = string.Empty,
+                Text = CleanCandidateText(matchedRegion.Text),
+                IconRect = new Rect(
+                    _assets.MapChooseIconRoi.X,
+                    clickRect.Y,
+                    _assets.MapChooseIconRoi.Width,
+                    clickRect.Height),
+                TextRect = textRect,
+                ClickRect = clickRect,
+            };
+        }
+        finally
+        {
+            textRegions.ForEach(region => region.Dispose());
+        }
+    }
+
+    /// <summary>
+    /// 在 MapChooseIconRoi 内全匹配一遍图标，并对每行做文字识别。
+    /// </summary>
+    private List<MapChooseCandidate> GetMapChooseCandidates(ImageRegion imageRegion)
+    {
+        var candidates = new List<MapChooseCandidate>();
+        var isHdrCapture = TaskContext.Instance().Config.CaptureMode == nameof(CaptureModes.WindowsGraphicsCaptureHdr);
+        var threshold = isHdrCapture ? 0.7 : 0.8;
+
+        // 在 MapChooseIconRoi 内全匹配一遍图标。
+        var mapChooseIconRoi = imageRegion.CacheGreyMat[_assets.MapChooseIconRoi];
+        using var ownedMapChooseIconRoi = mapChooseIconRoi;
+        for (var i = 0; i < _assets.MapChooseIconGreyMatList.Count; i++)
+        {
+            var iconFileName = GetMapChooseIconFileName(_assets.MapChooseIconRoList[i]);
+            var iconType = GetMapChooseIconType(iconFileName);
+            var iconRects = MatchTemplateHelper.MatchOnePicForOnePic(
+                mapChooseIconRoi,
+                _assets.MapChooseIconGreyMatList[i],
+                null,
+                threshold);
+
+            // 按高度排序，自上而下处理每一行。
+            foreach (var relativeIconRect in iconRects.OrderBy(x => x.Y))
+            {
+                var iconRect = new Rect(
+                    _assets.MapChooseIconRoi.X + relativeIconRect.X,
+                    _assets.MapChooseIconRoi.Y + relativeIconRect.Y,
+                    relativeIconRect.Width,
+                    relativeIconRect.Height);
+                if (HasSameMapChooseCandidate(candidates, iconRect))
+                {
+                    continue;
+                }
+
+                // 图标右侧 220 宽度的文字区域。
+                var textRect = new Rect(iconRect.X + iconRect.Width, iconRect.Y - 8, 220, iconRect.Height + 16).ClampTo(imageRegion.SrcMat);
+                if (textRect.Width <= 0 || textRect.Height <= 0)
+                {
+                    continue;
+                }
+
+                string text;
+                {
+                    using var textRa = imageRegion.DeriveCrop(textRect);
+                    using var textRegion = textRa.Find(new RecognitionObject
+                    {
+                        RecognitionType = RecognitionTypes.ColorRangeAndOcr,
+                        ColorConversionCode = ColorConversionCodes.BGR2HLS,
+                        LowerColor = new Scalar(0, 245, 0), // 只取高亮白色文字
+                        UpperColor = new Scalar(180, 255, 15),
+                    });
+                    text = CleanCandidateText(textRegion.Text);
+                }
+
+                // 真实候选行一定有选项文字。无文字/单字匹配多半是地图 UI 误匹配（如 Domain.png），不能点。
+                if (text.Length <= 1)
+                {
+                    continue;
+                }
+
+                var clickRect = new Rect(textRect.X, textRect.Y, Math.Min(textRect.Width, 220), textRect.Height).ClampTo(imageRegion.SrcMat);
+                candidates.Add(new MapChooseCandidate
+                {
+                    IconFileName = iconFileName,
+                    IconType = iconType,
+                    Text = text,
+                    IconRect = iconRect,
+                    TextRect = textRect,
+                    ClickRect = clickRect,
+                });
+            }
+        }
+
+        var orderedCandidates = candidates.OrderBy(x => x.IconRect.Y).ToList();
+        for (var i = 0; i < orderedCandidates.Count; i++)
+        {
+            orderedCandidates[i].Index = i + 1;
+        }
+
+        return orderedCandidates;
+    }
+
+    private MapChooseCandidate? ChooseMapCandidate(
+        List<MapChooseCandidate> candidates,
+        GiTpPosition? targetTp)
+    {
+        if (candidates.Count == 0)
+        {
+            return null;
+        }
+
+        var orderedByY = candidates.OrderBy(x => x.IconRect.Y).ToList();
+        var targetName = NormalizeCandidateText(targetTp?.Name?.Trim() ?? string.Empty);
+        if (string.IsNullOrEmpty(targetName))
+        {
+            return orderedByY[0]; // 无目标名称时与老版本一样，点最上一条
+        }
+
+        MapChooseCandidate? best = null;
+        var bestScore = -1;
+        foreach (var candidate in orderedByY)
+        {
+            var score = GetCandidateNameOverlapScore(candidate.Text, targetName);
+            if (score > bestScore)
+            {
+                bestScore = score;
+                best = candidate;
+            }
+        }
+
+        if (bestScore <= 0 || best == null)
+        {
+            return orderedByY[0]; // 名称对不上则回退最上一条
+        }
+
+        return best;
+    }
+
+    /// <summary>
+    /// OCR 文字与 tp.json 名称的相似度：OCR 中与名称重复出现的字符个数（无下限）。
+    /// </summary>
+    private static int GetCandidateNameOverlapScore(string candidateText, string normalizedTargetName)
+    {
+        var normalizedCandidate = NormalizeCandidateText(candidateText);
+        if (string.IsNullOrEmpty(normalizedCandidate) || string.IsNullOrEmpty(normalizedTargetName))
+        {
+            return 0;
+        }
+
+        return normalizedCandidate.Count(ch => normalizedTargetName.Contains(ch));
+    }
+
+    private static bool IsMapChooseIconTypeMatch(string iconType, string targetType)
+    {
+        if (string.IsNullOrEmpty(iconType) || string.IsNullOrEmpty(targetType))
+        {
+            return false;
+        }
+
+        return iconType switch
+        {
+            "Domain" => targetType is "OneTimeDomain" or "BlessDomain" or "ForgeryDomain" or "MasteryDomain" or "TrounceDomain",
+            _ => string.Equals(iconType, targetType, StringComparison.Ordinal)
+        };
+    }
+
+    private static string GetMapChooseIconFileName(RecognitionObject recognitionObject)
+    {
+        return (recognitionObject.Name ?? string.Empty).Replace("MapChooseIcon", string.Empty);
+    }
+
+    private static string GetMapChooseIconType(string iconFileName)
+    {
+        return iconFileName switch
+        {
+            "TeleportWaypoint.png" or "MarkTransPointMoonTower.png" => "TeleportWaypoint",
+            "StatueOfTheSeven.png" => "Goddess",
+            "Domain.png" or "Domain2.png" => "Domain",
+            "ObsidianTotemPole.png" => "NatlanObsidianTotemPole",
+            "NodKraiMeetingPoint.png" => "NodKraiMeetingPoint",
+            "SnezhnayaMeetingPoint.png" => "SnezhnayaMeetingPoint",
+            "Train.png" => "Train",
+            "TheCatsTail.png" => "TheCatsTail",
+            "StygianOnslaught.png" => "StygianOnslaught",
+            _ => iconFileName.Replace(".png", string.Empty)
+        };
+    }
+
+    private static bool HasSameMapChooseCandidate(List<MapChooseCandidate> candidates, Rect iconRect)
+    {
+        return candidates.Any(candidate =>
+            Math.Abs(candidate.IconRect.X - iconRect.X) <= 6 &&
+            Math.Abs(candidate.IconRect.Y - iconRect.Y) <= 6);
+    }
+
+    private async Task ClickMapChooseCandidate(ImageRegion imageRegion, MapChooseCandidate candidate)
+    {
+        // 候选列表有个动画，识别到以后一定要再等一会点击
+        var time = TaskContext.Instance().Config.QuickTeleportConfig.TeleportListClickDelay;
+        await Delay(time < 200 ? 200 : time, ct);
+        Logger.LogInformation("点击候选列表：{Text}", candidate.Text);
+        imageRegion.ClickTo(candidate.ClickRect.X, candidate.ClickRect.Y, candidate.ClickRect.Width, candidate.ClickRect.Height);
+        await Delay(150, ct);
+    }
+
+    private static double GetDistance(double x1, double y1, double x2, double y2)
+    {
+        var dx = x2 - x1;
+        var dy = y2 - y1;
+        return Math.Sqrt(dx * dx + dy * dy);
+    }
+
+    private static string CleanCandidateText(string text)
+    {
+        return text.Replace(">", string.Empty).Replace("＞", string.Empty).Trim();
+    }
+
+    private static string NormalizeCandidateText(string text)
+    {
+        var cleaned = CleanCandidateText(text);
+        return new string(cleaned.Where(ch => !char.IsWhiteSpace(ch) && ch != '-' && ch != '－' && ch != '·').ToArray());
+    }
+
+    private static bool IsFinite(double value)
+    {
+        return !double.IsNaN(value) && !double.IsInfinity(value);
+    }
+
+    private static bool IsTaskStopException(Exception exception)
+    {
+        return exception is NormalEndException or OperationCanceledException;
     }
 
     /// <summary>
@@ -1154,6 +3586,11 @@ public class TpTask
 
 public class MapPositionNotRecognizedException : Exception
 {
-    public MapPositionNotRecognizedException(string message) : base(message) { }
-    public MapPositionNotRecognizedException(string message, Exception innerException) : base(message, innerException) { }
+    public MapPositionNotRecognizedException(string message) : base(message)
+    {
+    }
+
+    public MapPositionNotRecognizedException(string message, Exception innerException) : base(message, innerException)
+    {
+    }
 }

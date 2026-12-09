@@ -29,7 +29,7 @@
 
 <br/>
 
-[English](./Docs/readme_en.md) | [中文](./README.md)| [繁体中文](./Docs/readme_tcn.md)  
+[English](./Docs/i18n/README.en-US.md) | [中文](./Docs/i18n/README.zh-CN.md) | [繁體中文](./Docs/i18n/README.zh-TW.md) | [日本語](./Docs/i18n/README.ja-JP.md)  
 BetterGI · 更好的原神， 一个基于计算机视觉技术，意图让原神变的更好的项目。
 
 ## 功能
@@ -135,4 +135,4 @@ BetterGI · 更好的原神， 一个基于计算机视觉技术，意图让原�
 
 ## 问题反馈
 
-提 [Issue](https://github.com/babalae/better-genshin-impact/issues) 或 QQ群[779233019](https://qm.qq.com/q/R920tuppwy)
+提 [Issue](https://github.com/babalae/better-genshin-impact/issues) 或 QQ群[1130033946](https://qm.qq.com/q/BeAhBCX67e)

@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Generic;
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.GameTask.AutoPick;
 using BetterGenshinImpact.GameTask.AutoSkip.Assets;
+using BetterGenshinImpact.GameTask.AutoSkip.Audio;
 using BetterGenshinImpact.GameTask.AutoSkip.Model;
 using BetterGenshinImpact.GameTask.AutoSkip;
 using BetterGenshinImpact.Service.Interface;
@@ -9,18 +11,13 @@ using BetterGenshinImpact.View.Pages;
 using BetterGenshinImpact.View.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using System.Collections.Generic;
-using System.Diagnostics;
-using System.IO;
 using System.Linq;
 using System.Windows;
-using System.Windows.Controls;
 using BetterGenshinImpact.GameTask;
 using BetterGenshinImpact.GameTask.Common;
 using BetterGenshinImpact.GameTask.SkillCd;
 using Microsoft.Extensions.Logging;
 using Wpf.Ui;
-using TextBox = Wpf.Ui.Controls.TextBox;
 
 namespace BetterGenshinImpact.ViewModel.Pages;
 
@@ -31,6 +28,10 @@ public partial class TriggerSettingsPageViewModel : ViewModel
     [ObservableProperty] private string[] _selectChatOptionTypeNames = [SelectChatOptionTypes.UseMouse, SelectChatOptionTypes.UseInteractionKey];
 
     [ObservableProperty] private string[] _pickOcrEngineNames = [PickOcrEngineEnum.Paddle.ToString(), PickOcrEngineEnum.Yap.ToString()];
+
+    [ObservableProperty] private bool _isBlacklistAutoPickMode;
+
+    [ObservableProperty] private bool _isWhitelistAutoPickMode;
 
     [ObservableProperty] private List<string> _pickButtonNames;
 
@@ -43,15 +44,28 @@ public partial class TriggerSettingsPageViewModel : ViewModel
 
     public AllConfig Config { get; set; }
 
+    public DialogueOptionVoiceDiagnosticState VoiceDiagnosticState { get; }
+
     private readonly INavigationService _navigationService;
 
-    [ObservableProperty] private List<string> _hangoutBranches;
+    [ObservableProperty] private List<string> _hangoutCharacters;
 
-    public TriggerSettingsPageViewModel(IConfigService configService, INavigationService navigationService)
+    [ObservableProperty] private List<string> _hangoutEndings = [];
+
+    [ObservableProperty] private string? _hangoutCharacter;
+
+    public TriggerSettingsPageViewModel(
+        IConfigService configService,
+        INavigationService navigationService,
+        DialogueOptionVoiceDiagnosticState voiceDiagnosticState)
     {
         Config = configService.Get();
+        VoiceDiagnosticState = voiceDiagnosticState;
         _navigationService = navigationService;
-        _hangoutBranches = HangoutConfig.Instance.HangoutOptionsTitleList;
+        _hangoutCharacters = HangoutConfig.Instance.HangoutCharacters;
+        _hangoutCharacter = Config.AutoSkipConfig.AutoHangoutCharacterChoose;
+        UpdateHangoutEndings();
+        UpdateAutoPickModeVisibility();
 
         _pickButtonNames = new List<string> { "F", "E", "G" };
         if (!string.IsNullOrEmpty(Config.AutoPickConfig.PickKey)
@@ -63,122 +77,58 @@ public partial class TriggerSettingsPageViewModel : ViewModel
         }
     }
 
-    [RelayCommand]
-    private void OnEditBlacklist()
+    partial void OnHangoutCharacterChanged(string? value)
     {
-        // 读取精确匹配黑名单
-        var exactPath = @"User\pick_black_lists.txt";
-        var exactText = Global.ReadAllTextIfExist(exactPath) ?? string.Empty;
+        Config.AutoSkipConfig.AutoHangoutCharacterChoose = value ?? string.Empty;
+        UpdateHangoutEndings();
+    }
 
-        // 读取模糊匹配黑名单
-        var fuzzyPath = @"User\pick_fuzzy_black_lists.txt";
-        var fuzzyText = Global.ReadAllTextIfExist(fuzzyPath) ?? string.Empty;
+    private void UpdateHangoutEndings()
+    {
+        var character = Config.AutoSkipConfig.AutoHangoutCharacterChoose;
+        HangoutEndings = !string.IsNullOrEmpty(character)
+                         && HangoutConfig.Instance.HangoutEndings.TryGetValue(character, out var endings)
+            ? endings
+            : [];
 
-        // 创建精确匹配黑名单输入框
-        var exactTextBox = new TextBox
+        if (!HangoutEndings.Contains(Config.AutoSkipConfig.AutoHangoutEndChoose))
         {
-            Height = 150,
-            Width = 400,
-            TextWrapping = TextWrapping.Wrap,
-            AcceptsReturn = true,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            PlaceholderText = "每行一条记录",
-            Text = exactText
-        };
-
-        var fuzzyTextBox = new TextBox
-        {
-            Height = 150,
-            Width = 400,
-            TextWrapping = TextWrapping.Wrap,
-            AcceptsReturn = true,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            PlaceholderText = "每行一条记录",
-            Text = fuzzyText
-        };
-
-        var stackPanel = new StackPanel();
-
-        var exactLabel = new Wpf.Ui.Controls.TextBlock
-        {
-            Text = "精确匹配黑名单：",
-            FontWeight = FontWeights.Bold,
-            Margin = new Thickness(0, 0, 0, 5)
-        };
-
-        var fuzzyLabel = new Wpf.Ui.Controls.TextBlock
-        {
-            Text = "模糊匹配黑名单：",
-            FontWeight = FontWeights.Bold,
-            Margin = new Thickness(0, 10, 0, 5)
-        };
-
-        stackPanel.Children.Add(exactLabel);
-        stackPanel.Children.Add(exactTextBox);
-        stackPanel.Children.Add(fuzzyLabel);
-        stackPanel.Children.Add(fuzzyTextBox);
-
-        var p = new PromptDialog(
-            "黑名单配置\n" +
-            "每行一条记录。\n" +
-            "示例：\n" +
-            "精致的宝箱\n" +
-            "史莱姆凝液\n" +
-            "牢固的箭簇",
-            "黑名单配置",
-            stackPanel,
-            null);
-        p.Height = 600;
-        p.Width = 500;
-        p.ShowDialog();
-
-        if (p.DialogResult == true)
-        {
-            Global.WriteAllText(exactPath, exactTextBox.Text);
-            Global.WriteAllText(fuzzyPath, fuzzyTextBox.Text);
-            GameTaskManager.RefreshTriggerConfigs();
+            Config.AutoSkipConfig.AutoHangoutEndChoose = HangoutEndings.Count > 0 ? HangoutEndings[0] : string.Empty;
         }
     }
 
     [RelayCommand]
-    private void OnEditWhitelist()
+    private void OnOpenBlacklistModeConfig()
     {
-        var path = @"User\pick_white_lists.txt";
-        var text = Global.ReadAllTextIfExist(path);
-        if (string.IsNullOrEmpty(text))
+        var window = new AutoPickBlacklistConfigWindow(Config.AutoPickConfig)
         {
-            text = "";
-        }
-
-        var multilineTextBox = new TextBox
-        {
-            TextWrapping = TextWrapping.Wrap,
-            AcceptsReturn = true,
-            //Height = 340,
-            VerticalAlignment = VerticalAlignment.Stretch,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            PlaceholderText = "请在此输入白名单配置，每行一条记录。\n" +
-                              "示例：\n" +
-                              "调查\n" +
-                              "合成\n" +
-                              "启动"
+            Owner = Application.Current.MainWindow
         };
-        var p = new PromptDialog(
-            "白名单配置，每行一条记录\n" +
-            "示例：\n" +
-            "调查\n" +
-            "合成\n" +
-            "启动",
-            "白名单配置",
-            multilineTextBox,
-            text);
-        p.Height = 500;
-        p.ShowDialog();
-        if (p.DialogResult == true)
+        window.ShowDialog();
+    }
+
+    [RelayCommand]
+    private void OnOpenWhitelistModeConfig()
+    {
+        var window = new AutoPickWhitelistConfigWindow(Config.AutoPickConfig)
         {
-            File.WriteAllText(Global.Absolute(path), multilineTextBox.Text);
-            GameTaskManager.RefreshTriggerConfigs();
-        }
+            Owner = Application.Current.MainWindow
+        };
+        window.ShowDialog();
+    }
+
+    [RelayCommand]
+    private void OnAutoPickModeChanged(AutoPickMode mode)
+    {
+        // 拾取模式是名单缓存键的一部分，自动拾取下一次拾取时按新模式重读名单
+        Config.AutoPickConfig.Mode = mode;
+        UpdateAutoPickModeVisibility();
+    }
+
+    private void UpdateAutoPickModeVisibility()
+    {
+        IsBlacklistAutoPickMode = Config.AutoPickConfig.Mode == AutoPickMode.Blacklist;
+        IsWhitelistAutoPickMode = Config.AutoPickConfig.Mode == AutoPickMode.Whitelist;
     }
 
     // [RelayCommand]
@@ -213,11 +163,17 @@ public partial class TriggerSettingsPageViewModel : ViewModel
         
         window.Closed += (s, e) => 
         {
+            // 技能 CD 每次都实时读取 CustomCdList，不需要刷新触发器
             Config.SkillCdConfig.CustomCdList = window.GetValidRules();
-            GameTaskManager.RefreshTriggerConfigs();
         };
 
         window.ShowDialog();
+    }
+
+    [RelayCommand]
+    private void ToggleVoiceDiagnosticRecording()
+    {
+        VoiceDiagnosticState.ToggleRecording();
     }
 
     [RelayCommand]

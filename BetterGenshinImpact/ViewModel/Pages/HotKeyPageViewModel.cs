@@ -1,3 +1,4 @@
+using System;
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Core.Recognition.OCR;
 using BetterGenshinImpact.Core.Recognition.OpenCv;
@@ -18,14 +19,19 @@ using BetterGenshinImpact.GameTask.Common.Map.Maps.Base;
 using BetterGenshinImpact.GameTask.Macro;
 using BetterGenshinImpact.GameTask.Model.Area;
 using BetterGenshinImpact.GameTask.QuickBuy;
+using BetterGenshinImpact.GameTask.QuickClaimReward;
 using BetterGenshinImpact.GameTask.QuickSereniteaPot;
 using BetterGenshinImpact.GameTask.QuickTeleport.Assets;
 using BetterGenshinImpact.GameTask.UseRedeemCode;
 using BetterGenshinImpact.Helpers;
 using BetterGenshinImpact.Helpers.Extensions;
 using BetterGenshinImpact.Model;
+using BetterGenshinImpact.Service;
+using BetterGenshinImpact.Service.Instance;
 using BetterGenshinImpact.Service.Interface;
+using BetterGenshinImpact.Service.I18n;
 using BetterGenshinImpact.View;
+using BetterGenshinImpact.View.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
@@ -39,6 +45,8 @@ using System.Globalization;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Input;
 using Vanara.PInvoke;
 using HotKeySettingModel = BetterGenshinImpact.Model.HotKeySettingModel;
 
@@ -48,15 +56,33 @@ public partial class HotKeyPageViewModel : ObservableObject, IViewModel
 {
     private readonly ILogger<HotKeyPageViewModel> _logger;
     private readonly TaskSettingsPageViewModel _taskSettingsPageViewModel;
+    private readonly RecognitionTemplateEditorService _recognitionTemplateEditorService;
+    private readonly TaskTriggerDispatcher _taskTriggerDispatcher;
+    private readonly Dictionary<string, HotKey> _acceptedHotKeys = [];
+    private readonly HashSet<string> _rollingBackHotKeyProperties = [];
     public AllConfig Config { get; set; }
 
     [ObservableProperty]
     private ObservableCollection<HotKeySettingModel> _hotKeySettingModels = [];
 
-    public HotKeyPageViewModel(IConfigService configService, ILogger<HotKeyPageViewModel> logger, TaskSettingsPageViewModel taskSettingsPageViewModel)
+    /// <summary>
+    /// 网页版实例不响应任何热键（全局热键与键鼠监听都不注册）：
+    /// 同一 Windows Session 中全局热键只能被先启动的实例注册，键鼠监听也会与 Primary 重复响应。
+    /// 网页版实例没有主界面，一般不会创建本 ViewModel，这里是兜底
+    /// </summary>
+    public bool IsHotKeyEnabled { get; } = !InstanceBootstrap.Current.Context.IsWebView;
+
+    public HotKeyPageViewModel(
+        IConfigService configService,
+        ILogger<HotKeyPageViewModel> logger,
+        TaskSettingsPageViewModel taskSettingsPageViewModel,
+        RecognitionTemplateEditorService recognitionTemplateEditorService,
+        TaskTriggerDispatcher taskTriggerDispatcher)
     {
         _logger = logger;
         _taskSettingsPageViewModel = taskSettingsPageViewModel;
+        _recognitionTemplateEditorService = recognitionTemplateEditorService;
+        _taskTriggerDispatcher = taskTriggerDispatcher;
         // 获取配置
         Config = configService.Get();
 
@@ -66,7 +92,11 @@ public partial class HotKeyPageViewModel : ObservableObject, IViewModel
         var list = GetAllNonDirectoryHotkey(HotKeySettingModels);
         foreach (var hotKeyConfig in list)
         {
-            hotKeyConfig.RegisterHotKey();
+            _acceptedHotKeys[hotKeyConfig.ConfigPropertyName] = hotKeyConfig.HotKey;
+            if (IsHotKeyEnabled)
+            {
+                hotKeyConfig.RegisterHotKey();
+            }
             hotKeyConfig.PropertyChanged += (sender, e) =>
             {
                 if (sender is HotKeySettingModel model)
@@ -77,16 +107,17 @@ public partial class HotKeyPageViewModel : ObservableObject, IViewModel
                     if (e.PropertyName == "HotKey")
                     {
                         Debug.WriteLine($"{model.FunctionName} 快捷键变更为 {model.HotKey}");
-                        var pi = Config.HotKeyConfig.GetType().GetProperty(model.ConfigPropertyName, BindingFlags.Public | BindingFlags.Instance);
-                        if (null != pi && pi.CanWrite)
+                        if (_rollingBackHotKeyProperties.Remove(model.ConfigPropertyName))
                         {
-                            var str = model.HotKey.ToString();
-                            if (str == "< None >")
-                            {
-                                str = "";
-                            }
-
-                            pi.SetValue(Config.HotKeyConfig, str, null);
+                            UpdateHotKeyConfig(model);
+                        }
+                        else
+                        {
+                            var newHotKey = model.HotKey;
+                            var previousHotKey = _acceptedHotKeys.GetValueOrDefault(model.ConfigPropertyName, HotKey.None);
+                            UpdateHotKeyConfig(model);
+                            _acceptedHotKeys[model.ConfigPropertyName] = newHotKey;
+                            ShowGameKeyBindingConflictWarning(model, newHotKey, previousHotKey);
                         }
                     }
 
@@ -104,9 +135,160 @@ public partial class HotKeyPageViewModel : ObservableObject, IViewModel
 
                     RemoveDuplicateHotKey(model);
                     model.UnRegisterHotKey();
-                    model.RegisterHotKey();
+                    if (IsHotKeyEnabled)
+                    {
+                        model.RegisterHotKey();
+                    }
                 }
             };
+        }
+    }
+
+    private void ShowGameKeyBindingConflictWarning(HotKeySettingModel model, HotKey newHotKey, HotKey previousHotKey)
+    {
+        if (!TryConvertToGameKeyId(model.HotKey, out var hotKeyId))
+        {
+            return;
+        }
+
+        var conflictLines = GetGameKeyBindingConflictLines(hotKeyId);
+        if (conflictLines.Count == 0)
+        {
+            return;
+        }
+
+        var message = string.Format(
+                          I18nService.Instance.Translate("{0}使用{1}键会与原神键位冲突："),
+                          model.LocalizedFunctionName,
+                          hotKeyId.ToName())
+                      + "\n\n"
+                      + string.Join("\n", conflictLines)
+                      + "\n\n"
+                      + I18nService.Instance.Translate("会导致游戏内动作和 BetterGI 功能同时触发，建议更换为其他按键。是否继续使用？");
+        Application.Current.Dispatcher.BeginInvoke(() =>
+        {
+            if (model.HotKey != newHotKey)
+            {
+                return;
+            }
+
+            var result = ThemedMessageBox.Warning(
+                message,
+                I18nService.Instance.Translate("快捷键冲突提醒"),
+                MessageBoxButton.OKCancel,
+                MessageBoxResult.Cancel);
+            if (result == MessageBoxResult.Cancel && model.HotKey == newHotKey)
+            {
+                _acceptedHotKeys[model.ConfigPropertyName] = previousHotKey;
+                _rollingBackHotKeyProperties.Add(model.ConfigPropertyName);
+                model.HotKey = previousHotKey;
+            }
+        });
+    }
+
+    private static bool TryConvertToGameKeyId(HotKey hotKey, out KeyId keyId)
+    {
+        keyId = KeyId.Unknown;
+
+        if (hotKey.IsEmpty)
+        {
+            return false;
+        }
+
+        if (hotKey.MouseButton is MouseButton.XButton1 or MouseButton.XButton2)
+        {
+            keyId = KeyIdConverter.FromMouseButton(hotKey.MouseButton);
+            return keyId is not KeyId.Unknown and not KeyId.None;
+        }
+
+        if (hotKey.Modifiers != ModifierKeys.None || hotKey.Key == Key.None)
+        {
+            return false;
+        }
+
+        keyId = KeyIdConverter.FromInputKey(hotKey.Key);
+        return keyId is not KeyId.Unknown and not KeyId.None;
+    }
+
+    private List<string> GetGameKeyBindingConflictLines(KeyId hotKeyId)
+    {
+        var lines = new List<string>();
+        foreach (var pi in typeof(KeyBindingsConfig).GetProperties(BindingFlags.Public | BindingFlags.Instance))
+        {
+            if (pi.PropertyType != typeof(KeyId))
+            {
+                continue;
+            }
+
+            if (pi.GetValue(Config.KeyBindingsConfig) is KeyId gameKeyId && gameKeyId == hotKeyId)
+            {
+                lines.Add($"- {GetGameKeyBindingActionName(pi.Name)}（{gameKeyId.ToName()}）");
+            }
+        }
+
+        return lines;
+    }
+
+    private static string GetGameKeyBindingActionName(string propertyName)
+    {
+        return propertyName switch
+        {
+            nameof(KeyBindingsConfig.MoveForward) => I18nService.Instance.Translate("向前移动"),
+            nameof(KeyBindingsConfig.MoveBackward) => I18nService.Instance.Translate("向后移动"),
+            nameof(KeyBindingsConfig.MoveLeft) => I18nService.Instance.Translate("向左移动"),
+            nameof(KeyBindingsConfig.MoveRight) => I18nService.Instance.Translate("向右移动"),
+            nameof(KeyBindingsConfig.SwitchToWalkOrRun) => I18nService.Instance.Translate("切换走/跑；特定操作模式下向下移动"),
+            nameof(KeyBindingsConfig.NormalAttack) => I18nService.Instance.Translate("普通攻击"),
+            nameof(KeyBindingsConfig.ElementalSkill) => I18nService.Instance.Translate("元素战技"),
+            nameof(KeyBindingsConfig.ElementalBurst) => I18nService.Instance.Translate("元素爆发"),
+            nameof(KeyBindingsConfig.SprintKeyboard) => I18nService.Instance.Translate("冲刺（键盘）"),
+            nameof(KeyBindingsConfig.SprintMouse) => I18nService.Instance.Translate("冲刺（鼠标）"),
+            nameof(KeyBindingsConfig.SwitchAimingMode) => I18nService.Instance.Translate("切换瞄准模式"),
+            nameof(KeyBindingsConfig.Jump) => I18nService.Instance.Translate("跳跃；特定操作模式下向上移动"),
+            nameof(KeyBindingsConfig.Drop) => I18nService.Instance.Translate("落下"),
+            nameof(KeyBindingsConfig.PickUpOrInteract) => I18nService.Instance.Translate("拾取/交互（自动拾取由AutoPick模块管理）"),
+            nameof(KeyBindingsConfig.QuickUseGadget) => I18nService.Instance.Translate("快捷使用小道具"),
+            nameof(KeyBindingsConfig.InteractionInSomeMode) => I18nService.Instance.Translate("特定玩法内交互操作"),
+            nameof(KeyBindingsConfig.QuestNavigation) => I18nService.Instance.Translate("开启任务追踪"),
+            nameof(KeyBindingsConfig.AbandonChallenge) => I18nService.Instance.Translate("中断挑战"),
+            nameof(KeyBindingsConfig.SwitchMember1) => I18nService.Instance.Translate("切换小队角色1"),
+            nameof(KeyBindingsConfig.SwitchMember2) => I18nService.Instance.Translate("切换小队角色2"),
+            nameof(KeyBindingsConfig.SwitchMember3) => I18nService.Instance.Translate("切换小队角色3"),
+            nameof(KeyBindingsConfig.SwitchMember4) => I18nService.Instance.Translate("切换小队角色4"),
+            nameof(KeyBindingsConfig.SwitchMember5) => I18nService.Instance.Translate("切换小队角色5"),
+            nameof(KeyBindingsConfig.ShortcutWheel) => I18nService.Instance.Translate("呼出快捷轮盘"),
+            nameof(KeyBindingsConfig.OpenInventory) => I18nService.Instance.Translate("打开背包"),
+            nameof(KeyBindingsConfig.OpenCharacterScreen) => I18nService.Instance.Translate("打开角色界面"),
+            nameof(KeyBindingsConfig.OpenMap) => I18nService.Instance.Translate("打开地图"),
+            nameof(KeyBindingsConfig.OpenPaimonMenu) => I18nService.Instance.Translate("打开派蒙界面"),
+            nameof(KeyBindingsConfig.OpenAdventurerHandbook) => I18nService.Instance.Translate("打开冒险之证界面"),
+            nameof(KeyBindingsConfig.OpenCoOpScreen) => I18nService.Instance.Translate("打开多人游戏界面"),
+            nameof(KeyBindingsConfig.OpenWishScreen) => I18nService.Instance.Translate("打开祈愿界面"),
+            nameof(KeyBindingsConfig.OpenBattlePassScreen) => I18nService.Instance.Translate("打开纪行界面"),
+            nameof(KeyBindingsConfig.OpenTheEventsMenu) => I18nService.Instance.Translate("打开活动面板"),
+            nameof(KeyBindingsConfig.OpenTheSettingsMenu) => I18nService.Instance.Translate("打开玩法系统界面（尘歌壶内猫尾酒馆内）"),
+            nameof(KeyBindingsConfig.OpenTheFurnishingScreen) => I18nService.Instance.Translate("打开摆设界面（尘歌壶内）"),
+            nameof(KeyBindingsConfig.OpenStellarReunion) => I18nService.Instance.Translate("打开星之归还（条件符合期间生效）"),
+            nameof(KeyBindingsConfig.OpenQuestMenu) => I18nService.Instance.Translate("开关任务菜单"),
+            nameof(KeyBindingsConfig.OpenNotificationDetails) => I18nService.Instance.Translate("打开通知详情"),
+            nameof(KeyBindingsConfig.OpenChatScreen) => I18nService.Instance.Translate("打开聊天界面"),
+            nameof(KeyBindingsConfig.OpenSpecialEnvironmentInformation) => I18nService.Instance.Translate("打开特殊环境说明"),
+            nameof(KeyBindingsConfig.CheckTutorialDetails) => I18nService.Instance.Translate("查看教程详情"),
+            nameof(KeyBindingsConfig.ElementalSight) => I18nService.Instance.Translate("长按打开元素视野"),
+            nameof(KeyBindingsConfig.ShowCursor) => I18nService.Instance.Translate("呼出鼠标"),
+            nameof(KeyBindingsConfig.OpenPartySetupScreen) => I18nService.Instance.Translate("打开队伍配置界面"),
+            nameof(KeyBindingsConfig.OpenFriendsScreen) => I18nService.Instance.Translate("打开好友界面"),
+            nameof(KeyBindingsConfig.HideUI) => I18nService.Instance.Translate("隐藏主界面"),
+            _ => propertyName
+        };
+    }
+
+    private void UpdateHotKeyConfig(HotKeySettingModel model)
+    {
+        var pi = Config.HotKeyConfig.GetType().GetProperty(model.ConfigPropertyName, BindingFlags.Public | BindingFlags.Instance);
+        if (null != pi && pi.CanWrite)
+        {
+            pi.SetValue(Config.HotKeyConfig, model.HotKey.IsEmpty ? "" : model.HotKey.ToString(), null);
         }
     }
 
@@ -236,7 +418,7 @@ public partial class HotKeyPageViewModel : ObservableObject, IViewModel
             nameof(Config.HotKeyConfig.TakeScreenshotHotkey),
             Config.HotKeyConfig.TakeScreenshotHotkey,
             Config.HotKeyConfig.TakeScreenshotHotkeyType,
-            (_, _) => { TaskTriggerDispatcher.Instance().TakeScreenshot(); }
+            (_, _) => { _taskTriggerDispatcher.TakeScreenshot(); }
         );
         systemDirectory.Children.Add(takeScreenshotHotKeySettingModel);
 
@@ -250,6 +432,17 @@ public partial class HotKeyPageViewModel : ObservableObject, IViewModel
                 TaskContext.Instance().Config.MaskWindowConfig.ShowLogBox = !TaskContext.Instance().Config.MaskWindowConfig.ShowLogBox;
                 // 与状态窗口同步
                 TaskContext.Instance().Config.MaskWindowConfig.ShowStatus = TaskContext.Instance().Config.MaskWindowConfig.ShowLogBox;
+            }
+        ));
+
+        systemDirectory.Children.Add(new HotKeySettingModel(
+            "遮罩指标栏展示开关",
+            nameof(Config.HotKeyConfig.OverlayMetricsDisplayHotkey),
+            Config.HotKeyConfig.OverlayMetricsDisplayHotkey,
+            Config.HotKeyConfig.OverlayMetricsDisplayHotkeyType,
+            (_, _) =>
+            {
+                TaskContext.Instance().Config.MaskWindowConfig.ShowOverlayMetrics = !TaskContext.Instance().Config.MaskWindowConfig.ShowOverlayMetrics;
             }
         ));
 
@@ -383,6 +576,18 @@ public partial class HotKeyPageViewModel : ObservableObject, IViewModel
         ));
 
         macroDirectory.Children.Add(new HotKeySettingModel(
+            "一键领取奖励",
+            nameof(Config.HotKeyConfig.OneKeyClaimRewardHotkey),
+            Config.HotKeyConfig.OneKeyClaimRewardHotkey,
+            Config.HotKeyConfig.OneKeyClaimRewardHotkeyType,
+            null,
+            true)
+        {
+            OnKeyDownAction = (_, _) => { OneKeyClaimRewardTask.Instance.KeyDown(); },
+            OnKeyUpAction = (_, _) => { OneKeyClaimRewardTask.Instance.KeyUp(); }
+        });
+
+        macroDirectory.Children.Add(new HotKeySettingModel(
             "按下快速进出尘歌壶",
             nameof(Config.HotKeyConfig.QuickSereniteaPotHotkey),
             Config.HotKeyConfig.QuickSereniteaPotHotkey,
@@ -458,7 +663,8 @@ public partial class HotKeyPageViewModel : ObservableObject, IViewModel
             Config.HotKeyConfig.ClickGenshinConfirmButtonHotkeyType,
             (_, _) =>
             {
-                if (Bv.ClickConfirmButton(TaskControl.CaptureToRectArea()))
+                using var capture = TaskControl.CaptureToRectArea();
+                if (Bv.ClickConfirmButton(capture))
                 {
                     TaskControl.Logger.LogInformation("触发快捷点击原神内{Btn}按钮：成功", "确认");
                 }
@@ -477,7 +683,8 @@ public partial class HotKeyPageViewModel : ObservableObject, IViewModel
             Config.HotKeyConfig.ClickGenshinCancelButtonHotkeyType,
             (_, _) =>
             {
-                if (Bv.ClickCancelButton(TaskControl.CaptureToRectArea()))
+                using var capture = TaskControl.CaptureToRectArea();
+                if (Bv.ClickCancelButton(capture))
                 {
                     TaskControl.Logger.LogInformation("触发快捷点击原神内{Btn}按钮：成功", "取消");
                 }
@@ -527,14 +734,29 @@ public partial class HotKeyPageViewModel : ObservableObject, IViewModel
         ));
 
         devDirectory.Children.Add(new HotKeySettingModel(
+            "（开发）模板素材制作",
+            nameof(Config.HotKeyConfig.RecognitionTemplateEditorHotkey),
+            Config.HotKeyConfig.RecognitionTemplateEditorHotkey,
+            Config.HotKeyConfig.RecognitionTemplateEditorHotkeyType,
+            (_, _) => { _recognitionTemplateEditorService.OpenAsync().SafeForget(); }
+        ));
+
+        devDirectory.Children.Add(new HotKeySettingModel(
             "（开发）获取当前大地图中心点位置",
             nameof(Config.HotKeyConfig.RecBigMapPosHotkey),
             Config.HotKeyConfig.RecBigMapPosHotkey,
             Config.HotKeyConfig.RecBigMapPosHotkeyType,
             (_, _) =>
             {
-                var p = new TpTask(CancellationToken.None).GetPositionFromBigMap(MapTypes.Teyvat.ToString());
-                _logger.LogInformation("大地图位置：{Position}", p);
+                try
+                {
+                    var p = new TpTask(CancellationToken.None).GetPositionFromBigMap(MapTypes.Teyvat.ToString());
+                    _logger.LogInformation("大地图位置：{Position}", p);
+                }
+                catch (Exception e)
+                {
+                    _logger.LogError(e.Message);
+                }
             }
         ));
 
@@ -621,7 +843,17 @@ public partial class HotKeyPageViewModel : ObservableObject, IViewModel
                 Config.HotKeyConfig.Test1HotkeyType,
                 (_, _) =>
                 {
-                    Task.Run(async () => { await new AutoArtifactSalvageTask(new AutoArtifactSalvageTaskParam(star: 4, null, null, null, null)).Start(new CancellationToken()); });
+                    Task.Run(async () =>
+                    {
+                        try
+                        {
+                            await new TpTask(CancellationToken.None).Tp(7001.6416, -569.6846, nameof(MapTypes.Teyvat));
+                        }
+                        catch (Exception e)
+                        {
+                            _logger.LogError(e.Message);
+                        }
+                    });
 
                 }
             ));
@@ -632,8 +864,8 @@ public partial class HotKeyPageViewModel : ObservableObject, IViewModel
                 Config.HotKeyConfig.Test2HotkeyType,
                 (_, _) =>
                 {
-                    SetTimeTask setTimeTask = new SetTimeTask();
-                    Task.Run(async () => { await setTimeTask.Start(12, 05, new CancellationToken()); });
+                    var myTask = new ChooseFOptionTask();
+                    Task.Run(async () => { await myTask.SingleSelectText("荒坠的圣迹", CancellationToken.None); });
 
                     // var pName = SystemControl.GetActiveProcessName();
                     // Debug.WriteLine($"当前处于前台的程序：{pName}，原神是否位于前台：{SystemControl.IsGenshinImpactActive()}");
