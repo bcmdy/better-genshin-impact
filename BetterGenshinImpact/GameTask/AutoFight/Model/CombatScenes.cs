@@ -74,7 +74,8 @@ public class CombatScenes : IDisposable
 
     public MultiGameStatus? CurrentMultiGameStatus { set; get; }
 
-    private readonly BgiYoloPredictor? _predictor;
+    private readonly BgiYoloPredictor _predictor;
+    private readonly bool _ownsPredictor;
 
     private readonly AutoFightAssets _autoFightAssets;
 
@@ -84,7 +85,16 @@ public class CombatScenes : IDisposable
 
     public CombatScenes(BgiYoloPredictor? predictor = null, AutoFightAssets? autoFightAssets = null, ILogger? logger = null, ISystemInfo? systemInfo = null)
     {
-        _predictor = predictor;
+        if (predictor == null)
+        {
+            _predictor = App.ServiceProvider.GetRequiredService<BgiOnnxFactory>().CreateYoloPredictor(BgiOnnxModel.BgiAvatarSide);
+            _ownsPredictor = true;
+        }
+        else
+        {
+            _predictor = predictor;
+            _ownsPredictor = false;
+        }
         _systemInfo = systemInfo ?? TaskContext.Instance().SystemInfo;
         var captureRect = _systemInfo.ScaleMax1080PCaptureRect;
         _autoFightAssets = autoFightAssets ?? AutoFightAssets.Get(captureRect.Width, captureRect.Height);    // todo BaseAssets重构后直接由systemInfo构建，省去传入？
@@ -384,10 +394,7 @@ public class CombatScenes : IDisposable
     {
         SpeedTimer speedTimer = new();
         speedTimer.Record("角色侧面头像图像转换");
-        var result = _predictor != null
-            ? _predictor.Predictor.Classify(img)
-            : App.ServiceProvider.GetRequiredService<BgiOnnxFactory>()
-                .RunWithSharedYoloPredictor(BgiOnnxModel.BgiAvatarSide, p => p.Predictor.Classify(img));
+        var result = _predictor.Predictor.Classify(img);
         speedTimer.Record("角色侧面头像分类识别");
         Debug.WriteLine($"角色侧面头像识别结果：{result}");
         speedTimer.DebugPrint();
@@ -914,6 +921,9 @@ public class CombatScenes : IDisposable
 
     public void Dispose()
     {
-        // 外部传入的预测器由调用方负责释放；共享预测器由 BgiOnnxFactory 单例统一管理生命周期。
+        if (_ownsPredictor)
+        {
+            _predictor.Dispose();
+        }
     }
 }

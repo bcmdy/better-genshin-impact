@@ -17,7 +17,7 @@ public partial class RemoteLogRoomWindow : Window
     {
         InitializeComponent();
         _browser = browser;
-        _serverUrl = browser.AssistedLogRoomServerUrl;
+        _serverUrl = browser.LogRoomServerUrl;
         RoomCodeBox.TextChanged += (_, _) =>
         {
             if (_fillingHistory) return;
@@ -44,9 +44,9 @@ public partial class RemoteLogRoomWindow : Window
         Closed += (_, _) => _closed.Cancel();
     }
 
-    private void ReloadHistory(bool selectLatest = false, RemoteLogRoomHistoryEntry? selectedEntry = null)
+    private void ReloadHistory(bool selectLatest = false, string? selectedRoomCode = null)
     {
-        var entries = _history.GetAllRooms(_serverUrl);
+        var entries = _history.GetRooms(_serverUrl);
         _fillingHistory = true;
         try
         {
@@ -54,8 +54,7 @@ public partial class RemoteLogRoomWindow : Window
             HistoryPanel.Visibility = entries.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             HistoryRoomsBox.SelectedItem = selectLatest
                 ? entries.FirstOrDefault()
-                : entries.FirstOrDefault(entry => selectedEntry != null && entry.RoomCode == selectedEntry.RoomCode
-                    && entry.ServerUrl == selectedEntry.ServerUrl);
+                : entries.FirstOrDefault(entry => entry.RoomCode == selectedRoomCode);
             DeleteHistoryButton.IsEnabled = HistoryRoomsBox.SelectedItem != null;
         }
         finally { _fillingHistory = false; }
@@ -76,16 +75,8 @@ public partial class RemoteLogRoomWindow : Window
         {
             RoomCodeBox.Text = entry.RoomCode;
             RoomNoteBox.Text = entry.Note ?? "";
-            RoomPasswordBox.Clear();
-            if (entry.IsCurrentServer)
-            {
-                RoomPasswordBox.Password = _history.GetPassword(entry.ServerUrl, entry.RoomCode) ?? "";
-                StatusText.Text = "已填入记录，可直接连接或选择其他房间。";
-            }
-            else
-            {
-                StatusText.Text = $"此记录属于 {entry.ServerUrl}，密码已保留。连接当前服务器 {_serverUrl} 需重新输入密码。";
-            }
+            RoomPasswordBox.Password = _history.GetPassword(_serverUrl, entry.RoomCode) ?? "";
+            StatusText.Text = "已填入记录，可直接连接或选择其他房间。";
         }
         catch (Exception ex)
         {
@@ -101,8 +92,8 @@ public partial class RemoteLogRoomWindow : Window
         try
         {
             var note = RoomNoteBox.Text.Trim();
-            _history.UpdateNote(entry.ServerUrl, entry.RoomCode, note);
-            ReloadHistory(selectedEntry: entry);
+            _history.UpdateNote(_serverUrl, entry.RoomCode, note);
+            ReloadHistory(selectedRoomCode: entry.RoomCode);
             RoomNoteBox.Text = note;
             StatusText.Text = string.IsNullOrEmpty(note) ? "已清除备注。" : "已保存备注。";
         }
@@ -114,7 +105,7 @@ public partial class RemoteLogRoomWindow : Window
         if (HistoryRoomsBox.SelectedItem is not RemoteLogRoomHistoryEntry entry) return;
         try
         {
-            _history.Forget(entry.ServerUrl, entry.RoomCode);
+            _history.Forget(_serverUrl, entry.RoomCode);
             ReloadHistory();
             RoomCodeBox.Clear();
             RoomNoteBox.Clear();
