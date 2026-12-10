@@ -53,6 +53,18 @@ public class NetworkRecovery
     private static string NormalizeOcrText(string? text)
         => string.IsNullOrWhiteSpace(text) ? string.Empty : string.Concat(text.Where(c => !char.IsWhiteSpace(c)));
 
+    /// <summary>
+    /// 当前画面是地图、更换队伍、剧情对话等游戏内界面，而不是登录/断线页面。
+    /// 这些界面上的“确认/取消”不是登录按钮，处理方式是由 ReturnMainUiTask 按 Esc 收起，
+    /// 不能走登录页的 OCR 点击逻辑。
+    /// </summary>
+    private static bool IsNonLoginScreen(ImageRegion screen)
+    {
+        return BetterGenshinImpact.GameTask.Common.BgiVision.Bv.IsInBigMapUi(screen)
+               || BetterGenshinImpact.GameTask.Common.BgiVision.Bv.IsInPartyViewUi(screen)
+               || BetterGenshinImpact.GameTask.Common.BgiVision.Bv.IsInTalkUi(screen);
+    }
+
     //完成任务标志
     public static bool RecoveryNetworkDone = false;
 
@@ -153,6 +165,10 @@ public class NetworkRecovery
                 // 受保护恢复只在仍未到主界面时处理登录按钮，避免返回大世界后继续盲点。
                 if (verifyMainUi && BetterGenshinImpact.GameTask.Common.BgiVision.Bv.IsInMainUi(ra)) return;
                 Logger.LogWarning("[网络恢复] 正在等待游戏返回主界面");
+
+                // 地图、更换队伍、剧情等界面不是登录页：这里的“确认/取消”不是登录按钮，
+                // 盲目点击会误操作；本轮不点击，交由后续 ReturnMainUiTask 按 Esc 收起界面。
+                if (IsNonLoginScreen(ra)) return;
 
                 var tips = ra.Find(ElementAssets.Instance.MiMenuRo);
                 if (tips.IsExist())
