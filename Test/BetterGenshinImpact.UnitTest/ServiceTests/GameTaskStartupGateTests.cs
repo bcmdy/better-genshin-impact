@@ -239,6 +239,48 @@ public class GameTaskStartupGateTests
     }
 
     [Fact]
+    public async Task SoftRecoverRepeat_RepeatsAtInterval_ThenStillTimesOut()
+    {
+        // 普通任务卡在地图/F1 等界面：每 30 秒重试一次返回主界面，但到 5 分钟仍按原规则超时，不会无限恢复。
+        var clock = new Clock();
+        var runs = 0;
+        var error = await Assert.ThrowsAsync<TimeoutException>(() => GameTaskStartupGate.PrepareAsync(true,
+            _ => Task.FromResult(true), _ => false, CancellationToken.None,
+            delay: clock.Delay, timeProvider: clock, timeout: TimeSpan.FromSeconds(150),
+            softRecover: _ => { runs++; return Task.CompletedTask; },
+            softRecoverAfter: TimeSpan.FromSeconds(30), softRecoverRepeatAfter: TimeSpan.FromSeconds(30)));
+        Assert.Equal(4, runs);
+        Assert.Contains("未开始执行任务", error.Message);
+    }
+
+    [Fact]
+    public async Task SoftRecoverRepeat_ReadyAfterSecondAttempt_StopsRecovering()
+    {
+        var clock = new Clock();
+        var runs = 0;
+        var reads = 0;
+        await GameTaskStartupGate.PrepareAsync(true,
+            _ => Task.FromResult(true), _ => ++reads > 65, CancellationToken.None,
+            delay: clock.Delay, timeProvider: clock, timeout: TimeSpan.FromSeconds(150),
+            softRecover: _ => { runs++; return Task.CompletedTask; },
+            softRecoverAfter: TimeSpan.FromSeconds(30), softRecoverRepeatAfter: TimeSpan.FromSeconds(30));
+        Assert.Equal(2, runs);
+    }
+
+    [Fact]
+    public async Task SoftRecoverWithoutRepeat_StillRunsOnlyOnce()
+    {
+        // 联机锄地保持原行为：只恢复一次，后续交给重启。
+        var clock = new Clock();
+        var runs = 0;
+        await Assert.ThrowsAsync<TimeoutException>(() => GameTaskStartupGate.PrepareAsync(true,
+            _ => Task.FromResult(true), _ => false, CancellationToken.None,
+            delay: clock.Delay, timeProvider: clock, timeout: TimeSpan.FromSeconds(10),
+            softRecover: _ => { runs++; return Task.CompletedTask; }, softRecoverAfter: TimeSpan.FromSeconds(2)));
+        Assert.Equal(1, runs);
+    }
+
+    [Fact]
     public async Task RestartDeclined_KeepsOriginalTimeoutWindow()
     {
         var clock = new Clock();
