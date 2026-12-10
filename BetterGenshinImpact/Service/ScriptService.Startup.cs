@@ -25,7 +25,17 @@ public partial class ScriptService
     private static async Task SoftRecoverToMainUiAsync(CancellationToken ct, Action verifyOwnership, Action verifyNoUpdate,
         string reason)
     {
+        // 恢复期间要暂停实时推理（自动跳过剧情、自动拾取等），因此先判画面再决定是否动手：
+        // 登录/领奖由自动开门处理，剧情正在由自动跳过推进；此时按 Esc 会打断剧情或打开派蒙菜单，
+        // 直接跳过本次恢复，把这段时间留给剧情继续推进。
         using var pause = TaskTriggerDispatcher.Instance().PauseForInference();
+        verifyOwnership();
+        if (ShouldSkipSoftRecover(out var skipReason))
+        {
+            TaskControl.Logger.LogInformation("{Reason}；{SkipReason}，本次跳过返回主界面", reason, skipReason);
+            return;
+        }
+
         verifyOwnership();
         if (!SystemControl.IsGenshinImpactActive())
         {
@@ -35,7 +45,12 @@ public partial class ScriptService
         }
         TaskControl.Logger.LogInformation("{Reason}", reason);
         verifyOwnership();
-        if (IsStartupLoginOrRewardScreen()) return;
+        // 激活窗口后的数百毫秒内画面可能已经变化（例如剧情刚好开始），发按键前再确认一次。
+        if (ShouldSkipSoftRecover(out var lateSkipReason))
+        {
+            TaskControl.Logger.LogInformation("{SkipReason}，本次跳过返回主界面", lateSkipReason);
+            return;
+        }
         verifyOwnership();
         await new BetterGenshinImpact.GameTask.Common.Job.ReturnMainUiTask().Start(ct, _ =>
         {
@@ -45,25 +60,36 @@ public partial class ScriptService
     }
 
     /// <summary>
-    /// 登录、进入游戏确认、月卡或原石领取界面由自动开门和启动检测自己点击处理，
-    /// 此时按 Esc 会打断登录，软恢复跳过这一帧。
+    /// 判断当前画面是否应由其他机制继续推进、不宜按 Esc：
+    /// 登录/进入游戏确认/月卡/原石领取界面由自动开门与启动检测自己点击；剧情对话由自动跳过推进。
+    /// 命中时返回跳过的原因。截图暂不可用时返回 false，沿用原恢复规则。
     /// </summary>
-    private static bool IsStartupLoginOrRewardScreen()
+    private static bool ShouldSkipSoftRecover(out string reason)
     {
+        reason = string.Empty;
         try
         {
             using var frame = TaskControl.CaptureToRectArea();
             using var chooseEnter = frame.Find(RecognitionAssets.Get("GameLoading", "ChooseEnterGame", frame));
-            if (chooseEnter.IsExist()) return true;
             using var enterGame = frame.Find(RecognitionAssets.Get("GameLoading", "EnterGame", frame));
-            if (enterGame.IsExist()) return true;
             using var primogem = frame.Find(ElementRecognition.Get("Primogem", frame));
-            return Bv.IsInBlessingOfTheWelkinMoon(frame) || primogem.IsExist();
+            if (chooseEnter.IsExist() || enterGame.IsExist()
+                || Bv.IsInBlessingOfTheWelkinMoon(frame) || primogem.IsExist())
+            {
+                reason = "游戏仍在登录或领奖界面，由自动开门继续处理";
+                return true;
+            }
+            if (Bv.IsInTalkUi(frame))
+            {
+                reason = "当前在剧情对话中，由自动跳过继续推进";
+                return true;
+            }
+            return false;
         }
         catch (Exception ex)
         {
             // 截图暂不可用时无法判断画面，按原规则继续恢复，不因判断失败放弃。
-            TaskControl.Logger.LogDebug(ex, "判断登录/领奖界面失败，继续返回主界面");
+            TaskControl.Logger.LogDebug(ex, "判断登录/领奖/剧情界面失败，继续返回主界面");
             return false;
         }
     }

@@ -281,6 +281,25 @@ public class GameTaskStartupGateTests
     }
 
     [Fact]
+    public async Task SoftRecoverSkippedByTalkUi_SchedulesNextAttemptInsteadOfHanging()
+    {
+        // 剧情/登录界面下软恢复直接返回（未发 Esc）：闸门必须按间隔排下一次，
+        // 不能因为恢复函数立即完成就每帧重入、把自动跳过剧情一直挡在门外。
+        var clock = new Clock();
+        var runs = 0;
+        var reads = 0;
+        var error = await Assert.ThrowsAsync<TimeoutException>(() => GameTaskStartupGate.PrepareAsync(true,
+            _ => Task.FromResult(true), _ => { reads++; return false; }, CancellationToken.None,
+            delay: clock.Delay, timeProvider: clock, timeout: TimeSpan.FromSeconds(150),
+            softRecover: _ => { runs++; return Task.CompletedTask; },
+            softRecoverAfter: TimeSpan.FromSeconds(30), softRecoverRepeatAfter: TimeSpan.FromSeconds(30)));
+        // 与真正发过 Esc 的路径一致：只在 30/60/90/120 秒各一次，不是每帧一次。
+        Assert.Equal(4, runs);
+        Assert.Equal(150, reads);
+        Assert.Contains("未开始执行任务", error.Message);
+    }
+
+    [Fact]
     public async Task RestartDeclined_KeepsOriginalTimeoutWindow()
     {
         var clock = new Clock();
