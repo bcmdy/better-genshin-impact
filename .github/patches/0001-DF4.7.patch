@@ -1,17 +1,16 @@
-From f9f1378c339459530c7d50aa1427923ded32382d Mon Sep 17 00:00:00 2001
+From f3442621e2de18267964125318daea3ff4b7f7f5 Mon Sep 17 00:00:00 2001
 From: bcmdy <48650902+bcmdy@users.noreply.github.com>
-Date: Thu, 10 Dec 2026 19:34:15 +0800
+Date: Thu, 10 Dec 2026 21:29:34 +0800
 Subject: [PATCH] =?UTF-8?q?=E8=A1=A5=E4=B8=81DF4.7=E8=87=B3main-OldTeaBag-?=
  =?UTF-8?q?B192?=
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
 
-基线由 c694ff26c 推进到 d5fdad48f，采入上游 8 个提交（纯 CPU 低占用
-优化、小地图失识、协助房间日志历史等），与 DF 定制 16 个文件无冲突。
-
-在 DF4.6 基础上新增网络恢复修复：等待游戏返回主界面时识别大地图、
-更换队伍和剧情对话界面，不再误点登录页的确认/取消。
+基线为 d5fdad48f（main-OldTeaBag-B192 尖端），包含 DF 定制与启动、
+网络恢复修复：普通任务每 30 秒尝试返回主界面；软恢复前跳过剧情与
+登录/领奖画面；网络恢复只对登录/领奖界面点登录按钮，其余界面
+（含烹饪料理制作）一律按 Esc 返回主界面。
 ---
  .github/workflows/publish.yml                 | 113 ++++---
  .github/workflows/sync-upstream-patch.yml     |  97 ++++++
@@ -30,7 +29,7 @@ Content-Transfer-Encoding: 8bit
  .../AutoFightOfficial/Model/CombatScenes.cs   |  24 +-
  .../PathExecutor.TrustedPosition.cs           |  33 +--
  .../GameTask/AutoPathing/PathExecutor.cs      |  10 +
- .../GameTask/Common/Job/NetworkRecovery.cs    |  16 +
+ .../GameTask/Common/Job/NetworkRecovery.cs    |  34 ++-
  .../GameTask/Common/Job/ScanPickTask.cs       |   7 +-
  .../Service/GameTaskStartupGate.cs            |  20 +-
  .../Service/ScriptService.Startup.cs          |  75 ++++-
@@ -56,7 +55,7 @@ Content-Transfer-Encoding: 8bit
  build-actions-local.ps1                       | 241 +++++++++++++++
  build-actions-new.ps1                         | 280 ++++++++++++++++++
  clean.ps1                                     |  18 ++
- 43 files changed, 1478 insertions(+), 444 deletions(-)
+ 43 files changed, 1495 insertions(+), 445 deletions(-)
  create mode 100644 .github/workflows/sync-upstream-patch.yml
  create mode 100644 "Docs/\344\274\240\351\200\201\345\211\215\347\255\211\345\276\205\346\227\266\351\227\264\344\277\256\346\224\271\346\226\207\346\241\243.md"
  create mode 100644 "Docs/\345\217\221\345\270\203\346\265\201\347\250\213\346\224\271\351\200\240\351\234\200\346\261\202.md"
@@ -1044,39 +1043,64 @@ index cdc2450bf..d5be12031 100644
              {
                  if (nextWaypoint?.Type != WaypointType.Teleport.Code)
 diff --git a/BetterGenshinImpact/GameTask/Common/Job/NetworkRecovery.cs b/BetterGenshinImpact/GameTask/Common/Job/NetworkRecovery.cs
-index 186030b46..e8db7eb6f 100644
+index 186030b46..ae72da226 100644
 --- a/BetterGenshinImpact/GameTask/Common/Job/NetworkRecovery.cs
 +++ b/BetterGenshinImpact/GameTask/Common/Job/NetworkRecovery.cs
-@@ -53,6 +53,18 @@ public class NetworkRecovery
+@@ -53,6 +53,23 @@ public class NetworkRecovery
      private static string NormalizeOcrText(string? text)
          => string.IsNullOrWhiteSpace(text) ? string.Empty : string.Concat(text.Where(c => !char.IsWhiteSpace(c)));
  
 +    /// <summary>
-+    /// 当前画面是地图、更换队伍、剧情对话等游戏内界面，而不是登录/断线页面。
-+    /// 这些界面上的“确认/取消”不是登录按钮，处理方式是由 ReturnMainUiTask 按 Esc 收起，
-+    /// 不能走登录页的 OCR 点击逻辑。
++    /// 当前画面是否需要点击登录按钮（登录、进入游戏确认、月卡或原石领取界面）。
++    /// 只在这几种界面上执行登录点击；地图、更换队伍、烹饪、F1 等游戏内界面上的
++    /// “确认/取消”和右下角按钮都不是登录入口（烹饪界面的“制作”就在右下角），
++    /// 统一交由 ReturnMainUiTask 按 Esc 收起。
 +    /// </summary>
-+    private static bool IsNonLoginScreen(ImageRegion screen)
++    private static bool IsLoginScreen(ImageRegion screen)
 +    {
-+        return BetterGenshinImpact.GameTask.Common.BgiVision.Bv.IsInBigMapUi(screen)
-+               || BetterGenshinImpact.GameTask.Common.BgiVision.Bv.IsInPartyViewUi(screen)
-+               || BetterGenshinImpact.GameTask.Common.BgiVision.Bv.IsInTalkUi(screen);
++        using var chooseEnter = screen.Find(RecognitionAssets.Get("GameLoading", "ChooseEnterGame", screen));
++        if (chooseEnter.IsExist()) return true;
++        using var enterGame = screen.Find(RecognitionAssets.Get("GameLoading", "EnterGame", screen));
++        if (enterGame.IsExist()) return true;
++        using var primogem = screen.Find(ElementRecognition.Get("Primogem", screen));
++        return BetterGenshinImpact.GameTask.Common.BgiVision.Bv.IsInBlessingOfTheWelkinMoon(screen)
++               || primogem.IsExist();
 +    }
 +
      //完成任务标志
      public static bool RecoveryNetworkDone = false;
  
-@@ -154,6 +166,10 @@ public class NetworkRecovery
+@@ -154,6 +171,11 @@ public class NetworkRecovery
                  if (verifyMainUi && BetterGenshinImpact.GameTask.Common.BgiVision.Bv.IsInMainUi(ra)) return;
                  Logger.LogWarning("[网络恢复] 正在等待游戏返回主界面");
  
-+                // 地图、更换队伍、剧情等界面不是登录页：这里的“确认/取消”不是登录按钮，
-+                // 盲目点击会误操作；本轮不点击，交由后续 ReturnMainUiTask 按 Esc 收起界面。
-+                if (IsNonLoginScreen(ra)) return;
++                // 白名单：只有确认是登录/领奖界面才点登录按钮。其余游戏内界面
++                // （地图、更换队伍、烹饪制作、F1 等）不点这里的 OCR 结果，
++                // 统一由后续 ReturnMainUiTask 按 Esc 收起。剧情对话由自动跳过推进，同样不点。
++                if (!IsLoginScreen(ra)) return;
 +
                  var tips = ra.Find(ElementAssets.Instance.MiMenuRo);
                  if (tips.IsExist())
                  {
+@@ -193,7 +215,17 @@ public class NetworkRecovery
+         );
+         
+         ct.ThrowIfCancellationRequested();
+-        if (verifyMainUi && !mainUiAppeared) return;
++        // 只有“确认是登录/领奖界面”或“剧情对话”才在这里停手：
++        // 前者由上面的点击逻辑推进，后者交给自动跳过。其余界面（地图、更换队伍、
++        // 烹饪制作、F1 等）即使看不见派蒙图标（烹饪界面会遮住小地图），也必须继续按 Esc，
++        // 因此不能再用 mainUiAppeared 作为是否执行 ReturnMainUiTask 的前提。
++        if (verifyMainUi && !mainUiAppeared)
++        {
++            using var pending = CaptureToRectArea();
++            if (IsLoginScreen(pending)
++                || BetterGenshinImpact.GameTask.Common.BgiVision.Bv.IsInTalkUi(pending))
++                return;
++        }
+         Logger.LogInformation("[网络恢复] 正在确认主界面，尚未解除暂停");
+         await new ReturnMainUiTask().Start(ct);
+         ct.ThrowIfCancellationRequested();
 diff --git a/BetterGenshinImpact/GameTask/Common/Job/ScanPickTask.cs b/BetterGenshinImpact/GameTask/Common/Job/ScanPickTask.cs
 index 88d6082fd..d180ecf54 100644
 --- a/BetterGenshinImpact/GameTask/Common/Job/ScanPickTask.cs
