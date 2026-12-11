@@ -1,5 +1,5 @@
 ﻿param(
-    [string]$Version = "0.68.0+lcb.23.3-NexusBGI-fix1-DF4.6",
+    [string]$Version = "0.68.0+lcb.23.3-NexusBGI-fix1-DF4.7",
     [string]$KachinaChannel = "release",
     [switch]$SkipClone,
     [switch]$SkipBuild,

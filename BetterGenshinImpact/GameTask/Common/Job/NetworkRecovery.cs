@@ -53,6 +53,23 @@ public class NetworkRecovery
     private static string NormalizeOcrText(string? text)
         => string.IsNullOrWhiteSpace(text) ? string.Empty : string.Concat(text.Where(c => !char.IsWhiteSpace(c)));
 
+    /// <summary>
+    /// 当前画面是否需要点击登录按钮（登录、进入游戏确认、月卡或原石领取界面）。
+    /// 只在这几种界面上执行登录点击；地图、更换队伍、烹饪、F1 等游戏内界面上的
+    /// “确认/取消”和右下角按钮都不是登录入口（烹饪界面的“制作”就在右下角），
+    /// 统一交由 ReturnMainUiTask 按 Esc 收起。
+    /// </summary>
+    private static bool IsLoginScreen(ImageRegion screen)
+    {
+        using var chooseEnter = screen.Find(RecognitionAssets.Get("GameLoading", "ChooseEnterGame", screen));
+        if (chooseEnter.IsExist()) return true;
+        using var enterGame = screen.Find(RecognitionAssets.Get("GameLoading", "EnterGame", screen));
+        if (enterGame.IsExist()) return true;
+        using var primogem = screen.Find(ElementRecognition.Get("Primogem", screen));
+        return BetterGenshinImpact.GameTask.Common.BgiVision.Bv.IsInBlessingOfTheWelkinMoon(screen)
+               || primogem.IsExist();
+    }
+
     //完成任务标志
     public static bool RecoveryNetworkDone = false;
 
@@ -154,6 +171,11 @@ public class NetworkRecovery
                 if (verifyMainUi && BetterGenshinImpact.GameTask.Common.BgiVision.Bv.IsInMainUi(ra)) return;
                 Logger.LogWarning("[网络恢复] 正在等待游戏返回主界面");
 
+                // 白名单：只有确认是登录/领奖界面才点登录按钮。其余游戏内界面
+                // （地图、更换队伍、烹饪制作、F1 等）不点这里的 OCR 结果，
+                // 统一由后续 ReturnMainUiTask 按 Esc 收起。剧情对话由自动跳过推进，同样不点。
+                if (!IsLoginScreen(ra)) return;
+
                 var tips = ra.Find(ElementAssets.Instance.MiMenuRo);
                 if (tips.IsExist())
                 {
@@ -193,7 +215,17 @@ public class NetworkRecovery
         );
         
         ct.ThrowIfCancellationRequested();
-        if (verifyMainUi && !mainUiAppeared) return;
+        // 只有“确认是登录/领奖界面”或“剧情对话”才在这里停手：
+        // 前者由上面的点击逻辑推进，后者交给自动跳过。其余界面（地图、更换队伍、
+        // 烹饪制作、F1 等）即使看不见派蒙图标（烹饪界面会遮住小地图），也必须继续按 Esc，
+        // 因此不能再用 mainUiAppeared 作为是否执行 ReturnMainUiTask 的前提。
+        if (verifyMainUi && !mainUiAppeared)
+        {
+            using var pending = CaptureToRectArea();
+            if (IsLoginScreen(pending)
+                || BetterGenshinImpact.GameTask.Common.BgiVision.Bv.IsInTalkUi(pending))
+                return;
+        }
         Logger.LogInformation("[网络恢复] 正在确认主界面，尚未解除暂停");
         await new ReturnMainUiTask().Start(ct);
         ct.ThrowIfCancellationRequested();
