@@ -1,4 +1,4 @@
-﻿param([string]$Version = "0.68.0+lcb.23.3-NexusBGI-fix1-DF4.5")
+﻿param([string]$Version = "0.68.0+lcb.23.3-NexusBGI-fix1-DF4.6")
 
 # 函数：更新版本号（保持编码）
 function Update-VersionInFile {
