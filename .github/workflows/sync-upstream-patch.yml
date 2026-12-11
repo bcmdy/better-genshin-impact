@@ -13,7 +13,7 @@ on:
       target_branch:
         description: '推送到本仓库 (bcmdy) 的目标分支名'
         required: true
-        default: 'LCB-67.2-LCB23.2-NBGI-fix1-DF4.7'
+        default: 'LCB-68.0-LCB23.3-NBGI-fix1-DF4.7'
         type: string
       patch_file:
         description: '补丁文件路径（相对本仓库根目录）'

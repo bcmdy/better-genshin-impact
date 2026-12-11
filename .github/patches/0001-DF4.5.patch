@@ -1,36 +1,3 @@
-From 567a03a5cba63f0b148e04cd04842edddbb889db Mon Sep 17 00:00:00 2001
-From: bcmdy <48650902+bcmdy@users.noreply.github.com>
-Date: Sun, 22 Nov 2026 20:35:52 +0800
-Subject: [PATCH] =?UTF-8?q?=E8=A1=A5=E4=B8=81DF4.5=E8=87=B3main-OldTeaBag-?=
- =?UTF-8?q?B192?=
-MIME-Version: 1.0
-Content-Type: text/plain; charset=UTF-8
-Content-Transfer-Encoding: 8bit
-
----
- .github/workflows/publish.yml                 | 113 ++++---
- .gitignore                                    |   1 +
- .../Core/Config/CommonConfig.cs               |  11 +
- BetterGenshinImpact/Core/Config/Global.cs     |  16 +-
- .../Core/Config/PathingPartyConfig.cs         |   3 +
- .../Core/Recognition/ONNX/BgiOnnxModel.cs     |  31 +-
- .../GameTask/AutoPathing/PathExecutor.cs      |  10 +
- .../View/Pages/CommonSettingsPage.xaml        |  56 +++-
- .../Pages/View/ScriptGroupConfigView.xaml     |  26 +-
- .../ViewModel/MainWindowViewModel.cs          |   5 +
- .../Pages/CommonSettingsPageViewModel.cs      |  13 +
- ...56\346\224\271\346\226\207\346\241\243.md" | 170 +++++++++++
- ...71\351\200\240\351\234\200\346\261\202.md" | 210 +++++++++++++
- build-actions-local.ps1                       | 241 +++++++++++++++
- build-actions-new.ps1                         | 280 ++++++++++++++++++
- clean.ps1                                     |  18 ++
- 16 files changed, 1125 insertions(+), 79 deletions(-)
- create mode 100644 "Docs/\344\274\240\351\200\201\345\211\215\347\255\211\345\276\205\346\227\266\351\227\264\344\277\256\346\224\271\346\226\207\346\241\243.md"
- create mode 100644 "Docs/\345\217\221\345\270\203\346\265\201\347\250\213\346\224\271\351\200\240\351\234\200\346\261\202.md"
- create mode 100644 build-actions-local.ps1
- create mode 100644 build-actions-new.ps1
- create mode 100644 clean.ps1
-
 diff --git a/.github/workflows/publish.yml b/.github/workflows/publish.yml
 index 391eeb4b6..5a89c5e21 100644
 --- a/.github/workflows/publish.yml
@@ -383,10 +350,10 @@ index 1ce9bd3a1..4c4aef7eb 100644
          RegisteredModels.Add(model);
          return model;
 diff --git a/BetterGenshinImpact/GameTask/AutoPathing/PathExecutor.cs b/BetterGenshinImpact/GameTask/AutoPathing/PathExecutor.cs
-index 455284ff5..86468de33 100644
+index 36ed67638..37d8a97e1 100644
 --- a/BetterGenshinImpact/GameTask/AutoPathing/PathExecutor.cs
 +++ b/BetterGenshinImpact/GameTask/AutoPathing/PathExecutor.cs
-@@ -4653,6 +4653,16 @@ public partial class PathExecutor
+@@ -4714,6 +4714,16 @@ public partial class PathExecutor
              if (pickup is { IsDisposed: false } && pickup.ReachedToken.IsCancellationRequested)
                  return plannedPickupResume;
  
@@ -404,7 +371,7 @@ index 455284ff5..86468de33 100644
              {
                  if (nextWaypoint?.Type != WaypointType.Teleport.Code)
 diff --git a/BetterGenshinImpact/View/Pages/CommonSettingsPage.xaml b/BetterGenshinImpact/View/Pages/CommonSettingsPage.xaml
-index 384f0fbb1..67f0b625c 100644
+index 7cce30707..d0de3ab81 100644
 --- a/BetterGenshinImpact/View/Pages/CommonSettingsPage.xaml
 +++ b/BetterGenshinImpact/View/Pages/CommonSettingsPage.xaml
 @@ -26,8 +26,60 @@
@@ -471,10 +438,10 @@ index 384f0fbb1..67f0b625c 100644
                  <Grid>
                      <Grid.RowDefinitions>
 diff --git a/BetterGenshinImpact/View/Pages/View/ScriptGroupConfigView.xaml b/BetterGenshinImpact/View/Pages/View/ScriptGroupConfigView.xaml
-index 88ef347d1..cd6c377c5 100644
+index 9e2ce69d3..075283baf 100644
 --- a/BetterGenshinImpact/View/Pages/View/ScriptGroupConfigView.xaml
 +++ b/BetterGenshinImpact/View/Pages/View/ScriptGroupConfigView.xaml
-@@ -218,16 +218,17 @@
+@@ -219,16 +219,17 @@
                              <ColumnDefinition Width="Auto" />
                              <ColumnDefinition Width="Auto" />
                              <ColumnDefinition Width="Auto" />
@@ -494,7 +461,7 @@ index 88ef347d1..cd6c377c5 100644
                                        TextWrapping="Wrap" />
                          <ui:ToggleSwitch Grid.Row="0"
                                           Grid.RowSpan="2"
-@@ -266,6 +267,27 @@
+@@ -267,6 +268,27 @@
                                        Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
                                        Text="简易等待时间(ms)"
                                        TextWrapping="Wrap" />
@@ -523,10 +490,10 @@ index 88ef347d1..cd6c377c5 100644
                      <Grid Margin="16" Visibility="{Binding PathingConfig.IsDisableAutoFetchDispatch, Converter={StaticResource BooleanToVisibilityRevertConverter}}">
                          <Grid.RowDefinitions>
 diff --git a/BetterGenshinImpact/ViewModel/MainWindowViewModel.cs b/BetterGenshinImpact/ViewModel/MainWindowViewModel.cs
-index 80e25d21d..beff40411 100644
+index 5e23d29ed..28a569591 100644
 --- a/BetterGenshinImpact/ViewModel/MainWindowViewModel.cs
 +++ b/BetterGenshinImpact/ViewModel/MainWindowViewModel.cs
-@@ -133,6 +133,11 @@ public partial class MainWindowViewModel : ObservableObject, IViewModel
+@@ -132,6 +132,11 @@ public partial class MainWindowViewModel : ObservableObject, IViewModel
          {
              LoadMainBackground();
          }
@@ -539,7 +506,7 @@ index 80e25d21d..beff40411 100644
  
      /// <summary>
 diff --git a/BetterGenshinImpact/ViewModel/Pages/CommonSettingsPageViewModel.cs b/BetterGenshinImpact/ViewModel/Pages/CommonSettingsPageViewModel.cs
-index 2bf9459a0..e0bcad0ce 100644
+index eee2823d1..743cc51cb 100644
 --- a/BetterGenshinImpact/ViewModel/Pages/CommonSettingsPageViewModel.cs
 +++ b/BetterGenshinImpact/ViewModel/Pages/CommonSettingsPageViewModel.cs
 @@ -89,6 +89,11 @@ public partial class CommonSettingsPageViewModel : ViewModel
@@ -554,7 +521,7 @@ index 2bf9459a0..e0bcad0ce 100644
          Config.MaskWindowConfig.EnsureOverlayMetricItems();
          Config.MaskWindowConfig.MigrateLegacyOverlayMetricsLayout();
          _navigationService = navigationService;
-@@ -229,6 +234,14 @@ public partial class CommonSettingsPageViewModel : ViewModel
+@@ -236,6 +241,14 @@ public partial class CommonSettingsPageViewModel : ViewModel
          }
      }
  
@@ -963,11 +930,11 @@ index 000000000..6c5620b4b
 +本文档仅记录需求与实施方案，本次不修改上述任何脚本与配置。待确认后另行实施。
 diff --git a/build-actions-local.ps1 b/build-actions-local.ps1
 new file mode 100644
-index 000000000..84051b791
+index 000000000..1fddc3568
 --- /dev/null
 +++ b/build-actions-local.ps1
 @@ -0,0 +1,241 @@
-+﻿param([string]$Version = "0.67.2+lcb.23.2-NexusBGI-fix1-DF4.5")
++﻿param([string]$Version = "0.68.0+lcb.23.3-NexusBGI-fix1-DF4.5")
 +
 +# 函数：更新版本号（保持编码）
 +function Update-VersionInFile {
@@ -1210,12 +1177,12 @@ index 000000000..84051b791
 +Write-Host "`n✅ 构建成功完成!" -ForegroundColor Green
 diff --git a/build-actions-new.ps1 b/build-actions-new.ps1
 new file mode 100644
-index 000000000..d88462f61
+index 000000000..8599ca520
 --- /dev/null
 +++ b/build-actions-new.ps1
 @@ -0,0 +1,280 @@
 +﻿param(
-+    [string]$Version = "0.67.2+lcb.23.2-NexusBGI-fix1-DF4.5",
++    [string]$Version = "0.68.0+lcb.23.3-NexusBGI-fix1-DF4.5",
 +    [string]$KachinaChannel = "release",
 +    [switch]$SkipClone,
 +    [switch]$SkipBuild,
@@ -1519,6 +1486,3 @@ index 000000000..f29570675
 +
 +Write-Host "Restored!" -ForegroundColor Green
 \ No newline at end of file
--- 
-2.56.1.windows.1
-
