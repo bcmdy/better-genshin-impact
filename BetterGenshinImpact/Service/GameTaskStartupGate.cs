@@ -30,12 +30,13 @@ internal static class GameTaskStartupGate
         Func<CancellationToken, Task<bool>>? restartGame = null,
         TimeSpan? restartAfter = null,
         Func<CancellationToken, Task>? softRecover = null,
-        TimeSpan? softRecoverAfter = null)
+        TimeSpan? softRecoverAfter = null,
+        TimeSpan? softRecoverRepeatAfter = null)
         => PrepareWithResourceUpdateAsync(waitForMainUi, ensureRuntime,
             (token, waitingForUpdate, inspect) => inspect(new(GameResourceUpdateState.NotUpdating), requireMainUi => checkReady(token)),
             ct, verifyOwnership, delay, timeProvider, timeout,
             restartGame == null ? null : (token, _) => restartGame(token), restartAfter,
-            softRecover == null ? null : (token, _) => softRecover(token), softRecoverAfter);
+            softRecover == null ? null : (token, _) => softRecover(token), softRecoverAfter, softRecoverRepeatAfter);
 
     internal static async Task PrepareWithResourceUpdateAsync(bool waitForMainUi,
         Func<CancellationToken, Task<bool>> ensureRuntime,
@@ -49,6 +50,7 @@ internal static class GameTaskStartupGate
         TimeSpan? restartAfter = null,
         Func<CancellationToken, Action, Task>? softRecover = null,
         TimeSpan? softRecoverAfter = null,
+        TimeSpan? softRecoverRepeatAfter = null,
         ILogger? logger = null,
         GameResourceUpdateWait? existingResourceUpdateWait = null)
     {
@@ -109,8 +111,10 @@ internal static class GameTaskStartupGate
         }
 
         // 到点仍未就绪时只重启一次；重启后重新计时，给新游戏完整的就绪等待时间。
-        // 软恢复（回到主界面）早于重启，只做一次；失败不影响后续重启。
-        var softRecoverPending = softRecover != null && softRecoverAfter is { } soft && soft > TimeSpan.Zero;
+        // 软恢复（回到主界面）早于重启：默认只做一次，设置 softRecoverRepeatAfter 后按间隔重试；
+        // 失败不影响后续重启。
+        var softRecoverNextDue = softRecover != null && softRecoverAfter is { } soft && soft > TimeSpan.Zero
+            ? soft : (TimeSpan?)null;
         var restartPending = restartGame != null && restartAfter is { } after && after > TimeSpan.Zero;
         await Task.Run(async () =>
         {
@@ -130,7 +134,8 @@ internal static class GameTaskStartupGate
                     var elapsed = timeProvider.GetElapsedTime(start);
                     var fresh = !updateExitFrame.HasValue || observation.FrameIdentity != updateExitFrame;
                     if (fresh && observation.FrameIdentity.HasValue) updateExitFrame = null;
-                    if (fresh && softRecoverPending && elapsed >= softRecoverAfter!.Value)
+                    // 重复软恢复不能顶掉超时：到点后仍按原规则结束等待，避免无限恢复而不执行任务。
+                    if (fresh && softRecoverNextDue is { } softDue && elapsed >= softDue && elapsed < limit)
                     {
                         recover = true;
                         return;
@@ -163,7 +168,10 @@ internal static class GameTaskStartupGate
 
                 if (recover)
                 {
-                    softRecoverPending = false;
+                    // 默认只恢复一次；按间隔重试模式（第 30 秒、60 秒、90 秒……）在恢复后再排下一次。
+                    softRecoverNextDue = softRecoverRepeatAfter is { } repeat && repeat > TimeSpan.Zero
+                        ? timeProvider.GetElapsedTime(start) + repeat
+                        : null;
                     try { await softRecover!(ct, VerifyNoUpdateBeforeInput); }
                     catch (ResourceUpdateInterruptedRecoveryException) { }
                     catch (GameResourceUpdateTimeoutException) { throw; }
