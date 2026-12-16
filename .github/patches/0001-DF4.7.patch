@@ -1,8 +1,8 @@
 diff --git a/.github/workflows/publish.yml b/.github/workflows/publish.yml
-index 391eeb4b6..5a89c5e21 100644
+index 7aaff6e96..a6572d44d 100644
 --- a/.github/workflows/publish.yml
 +++ b/.github/workflows/publish.yml
-@@ -5,7 +5,7 @@ on:
+@@ -5,11 +5,11 @@ on:
    workflow_dispatch:
      inputs:
        version:
@@ -10,8 +10,13 @@ index 391eeb4b6..5a89c5e21 100644
 +        description: 'BetterGI 版本号，例如 0.66.3+lcb.23.0-NexusBGI-fix9；构建成功后自动发布 Release'
          required: true
          type: string
-       expected-sha:
-@@ -23,9 +23,9 @@ on:
+       release-notes:
+-        description: '更新介绍（公开发布必填，Markdown，最多 12000 字符；仅构建可留空）'
++        description: '更新介绍（发布必填，Markdown，最多 12000 字符；仅构建可留空）'
+         required: false
+         type: string
+         default: ''
+@@ -28,9 +28,9 @@ on:
            - dev
        create-release:
          type: boolean
@@ -23,7 +28,7 @@ index 391eeb4b6..5a89c5e21 100644
        upload-to-steambird:
          type: boolean
          description: '上传到 Steambird'
-@@ -37,13 +37,11 @@ jobs:
+@@ -42,14 +42,13 @@ jobs:
      runs-on: ubuntu-latest
      outputs:
        version: ${{ steps.set-version.outputs.version }}
@@ -34,11 +39,13 @@ index 391eeb4b6..5a89c5e21 100644
          id: set-version
          env:
            REQUESTED_VERSION: ${{ inputs.version }}
+           RELEASE_NOTES: ${{ inputs['release-notes'] }}
 -          CREATE_DRAFT: ${{ inputs.create-release }}
++          CREATE_RELEASE: ${{ inputs.create-release }}
            EXPECTED_SHA: ${{ inputs['expected-sha'] }}
          run: |
            # expected-commit-guard-v1
-@@ -53,25 +51,13 @@ jobs:
+@@ -59,29 +58,20 @@ jobs:
                exit 1
              fi
            fi
@@ -53,11 +60,17 @@ index 391eeb4b6..5a89c5e21 100644
 -              echo '::error::公开发布和创建草稿只能选一种。使用 release: 时请取消勾选创建草稿。'
 -              exit 1
 -            fi
--            version="${version#release:}"
--            publish=true
--          fi
 +          # 兼容旧的 release: 前缀写法；去掉前缀后一律按发布处理。
 +          version="${REQUESTED_VERSION#release:}"
++          # 保留上游的更新介绍校验：公开发布（create-release=true）时必填，最多 12000 字符。
++          if [[ "$CREATE_RELEASE" == true ]]; then
+             if ! [[ "$RELEASE_NOTES" =~ [^[:space:]] ]] || (( ${#RELEASE_NOTES} > 12000 )); then
+               echo '::error::公开发布请填写本版更新介绍（release-notes），不能为空或超过 12000 字符。'
+               exit 1
+             fi
+-            version="${version#release:}"
+-            publish=true
+           fi
            if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]]; then
              echo '::error::版本格式不正确，例如 0.66.3+lcb.23.0-NexusBGI-fix9。'
              exit 1
@@ -67,7 +80,7 @@ index 391eeb4b6..5a89c5e21 100644
  
    build_web_map_editor:
      runs-on: ubuntu-latest
-@@ -221,7 +207,9 @@ jobs:
+@@ -231,7 +221,9 @@ jobs:
    
    build_dist:
      runs-on: windows-latest
@@ -78,7 +91,7 @@ index 391eeb4b6..5a89c5e21 100644
      steps:
        - name: Enable Git long paths
          shell: pwsh
-@@ -371,10 +359,23 @@ jobs:
+@@ -381,10 +373,27 @@ jobs:
            name: BetterGI_7z
            path: dist/BetterGI_*.7z
            if-no-files-found: error
@@ -89,6 +102,10 @@ index 391eeb4b6..5a89c5e21 100644
 +          tag_name: ${{ needs.validate.outputs.version }}
 +          name: BetterGI v${{ needs.validate.outputs.version }}
 +          draft: false
++          body: |
++            ${{ inputs['release-notes'] || '请在下方 Assets 下载 .exe 安装包或 .7z 完整压缩包。升级前请备份 User 和助手配置。' }}
++
++            [B 站视频介绍与使用教程](https://space.bilibili.com/388020395) · [图文使用指南](https://github.com/${{ github.repository }}#readme)
 +          prerelease: ${{ contains(needs.validate.outputs.version, '-') }}
 +          fail_on_unmatched_files: true
 +          files: |
@@ -102,7 +119,7 @@ index 391eeb4b6..5a89c5e21 100644
      steps:
        - name: Enable Git long paths
          shell: pwsh
-@@ -504,10 +505,23 @@ jobs:
+@@ -514,10 +523,27 @@ jobs:
          with:
            name: BetterGI_OnlineInst
            path: dist/BetterGI/BetterGI.update.exe
@@ -113,6 +130,10 @@ index 391eeb4b6..5a89c5e21 100644
 +          tag_name: ${{ needs.validate.outputs.version }}
 +          name: BetterGI v${{ needs.validate.outputs.version }}
 +          draft: false
++          body: |
++            ${{ inputs['release-notes'] || '请在下方 Assets 下载 .exe 安装包或 .7z 完整压缩包。升级前请备份 User 和助手配置。' }}
++
++            [B 站视频介绍与使用教程](https://space.bilibili.com/388020395) · [图文使用指南](https://github.com/${{ github.repository }}#readme)
 +          prerelease: ${{ contains(needs.validate.outputs.version, '-') }}
 +          fail_on_unmatched_files: true
 +          files: |
@@ -126,7 +147,7 @@ index 391eeb4b6..5a89c5e21 100644
      steps:
        - name: Enable Git long paths
          shell: pwsh
-@@ -616,57 +630,36 @@ jobs:
+@@ -626,25 +652,13 @@ jobs:
            name: BetterGI_Setup
            path: BetterGI_Setup_v${{ needs.validate.outputs.version }}.exe
            if-no-files-found: error
@@ -152,6 +173,10 @@ index 391eeb4b6..5a89c5e21 100644
            name: BetterGI v${{ needs.validate.outputs.version }}
 -          draft: true
 +          draft: false
+           body: |
+             ${{ inputs['release-notes'] || '请在下方 Assets 下载 .exe 安装包或 .7z 完整压缩包。升级前请备份 User 和助手配置。' }}
+ 
+@@ -652,35 +666,30 @@ jobs:
            prerelease: ${{ contains(needs.validate.outputs.version, '-') }}
            fail_on_unmatched_files: true
            files: |
@@ -195,6 +220,10 @@ index 391eeb4b6..5a89c5e21 100644
 +          tag_name: ${{ needs.validate.outputs.version }}
 +          name: BetterGI v${{ needs.validate.outputs.version }}
 +          draft: false
++          body: |
++            ${{ inputs['release-notes'] || '请在下方 Assets 下载 .exe 安装包或 .7z 完整压缩包。升级前请备份 User 和助手配置。' }}
++
++            [B 站视频介绍与使用教程](https://space.bilibili.com/388020395) · [图文使用指南](https://github.com/${{ github.repository }}#readme)
 +          prerelease: ${{ contains(needs.validate.outputs.version, '-') }}
 +          # 此处尚无附件，必须为 false，否则会因找不到文件而失败
 +          fail_on_unmatched_files: false
@@ -305,7 +334,7 @@ index 000000000..fd8231bbe
 +          # 设置推送的目标 URL，包含 GITHUB_TOKEN 用于认证
 +          git push "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" HEAD:refs/heads/${{ inputs.target_branch }}
 diff --git a/.gitignore b/.gitignore
-index 641bbf2fa..87ba9faa6 100644
+index 1cc610b6e..698773df0 100644
 --- a/.gitignore
 +++ b/.gitignore
 @@ -22,6 +22,7 @@ bld/
@@ -453,10 +482,10 @@ index 1ce9bd3a1..4c4aef7eb 100644
          RegisteredModels.Add(model);
          return model;
 diff --git a/BetterGenshinImpact/GameTask/AutoPathing/PathExecutor.cs b/BetterGenshinImpact/GameTask/AutoPathing/PathExecutor.cs
-index 36ed67638..37d8a97e1 100644
+index d9f10160a..0480dad55 100644
 --- a/BetterGenshinImpact/GameTask/AutoPathing/PathExecutor.cs
 +++ b/BetterGenshinImpact/GameTask/AutoPathing/PathExecutor.cs
-@@ -4714,6 +4714,16 @@ public partial class PathExecutor
+@@ -4761,6 +4761,16 @@ public partial class PathExecutor
              if (pickup is { IsDisposed: false } && pickup.ReachedToken.IsCancellationRequested)
                  return plannedPickupResume;
  
