@@ -20,10 +20,22 @@ public partial class ScriptService
 {
     /// <summary>
     /// 未就绪一段时间后先尝试一次"返回主界面"（Esc 关闭设置、地图、弹窗等页面），再继续检测。
+    /// 普通任务按固定间隔反复调用，避免卡在地图、F1 冒险之证等界面时一直等下去。
     /// </summary>
-    private static async Task SoftRecoverToMainUiAsync(CancellationToken ct, Action verifyOwnership, Action verifyNoUpdate)
+    private static async Task SoftRecoverToMainUiAsync(CancellationToken ct, Action verifyOwnership, Action verifyNoUpdate,
+        string reason)
     {
+        // 恢复期间要暂停实时推理（自动跳过剧情、自动拾取等），因此先判画面再决定是否动手：
+        // 登录/领奖由自动开门处理，剧情正在由自动跳过推进；此时按 Esc 会打断剧情或打开派蒙菜单，
+        // 直接跳过本次恢复，把这段时间留给剧情继续推进。
         using var pause = TaskTriggerDispatcher.Instance().PauseForInference();
+        verifyOwnership();
+        if (ShouldSkipSoftRecover(out var skipReason))
+        {
+            TaskControl.Logger.LogInformation("{Reason}；{SkipReason}，本次跳过返回主界面", reason, skipReason);
+            return;
+        }
+
         verifyOwnership();
         if (!SystemControl.IsGenshinImpactActive())
         {
@@ -31,13 +43,55 @@ public partial class ScriptService
             SystemControl.ActivateWindow();
             await Task.Delay(500, ct);
         }
-        TaskControl.Logger.LogInformation("联机组队阶段游戏仍未就绪，尝试返回主界面一次");
+        TaskControl.Logger.LogInformation("{Reason}", reason);
+        verifyOwnership();
+        // 激活窗口后的数百毫秒内画面可能已经变化（例如剧情刚好开始），发按键前再确认一次。
+        if (ShouldSkipSoftRecover(out var lateSkipReason))
+        {
+            TaskControl.Logger.LogInformation("{SkipReason}，本次跳过返回主界面", lateSkipReason);
+            return;
+        }
         verifyOwnership();
         await new BetterGenshinImpact.GameTask.Common.Job.ReturnMainUiTask().Start(ct, _ =>
         {
             verifyNoUpdate();
             return Task.FromResult(TimeSpan.Zero);
         });
+    }
+
+    /// <summary>
+    /// 判断当前画面是否应由其他机制继续推进、不宜按 Esc：
+    /// 登录/进入游戏确认/月卡/原石领取界面由自动开门与启动检测自己点击；剧情对话由自动跳过推进。
+    /// 命中时返回跳过的原因。截图暂不可用时返回 false，沿用原恢复规则。
+    /// </summary>
+    private static bool ShouldSkipSoftRecover(out string reason)
+    {
+        reason = string.Empty;
+        try
+        {
+            using var frame = TaskControl.CaptureToRectArea();
+            using var chooseEnter = frame.Find(RecognitionAssets.Get("GameLoading", "ChooseEnterGame", frame));
+            using var enterGame = frame.Find(RecognitionAssets.Get("GameLoading", "EnterGame", frame));
+            using var primogem = frame.Find(ElementRecognition.Get("Primogem", frame));
+            if (chooseEnter.IsExist() || enterGame.IsExist()
+                || Bv.IsInBlessingOfTheWelkinMoon(frame) || primogem.IsExist())
+            {
+                reason = "游戏仍在登录或领奖界面，由自动开门继续处理";
+                return true;
+            }
+            if (Bv.IsInTalkUi(frame))
+            {
+                reason = "当前在剧情对话中，由自动跳过继续推进";
+                return true;
+            }
+            return false;
+        }
+        catch (Exception ex)
+        {
+            // 截图暂不可用时无法判断画面，按原规则继续恢复，不因判断失败放弃。
+            TaskControl.Logger.LogDebug(ex, "判断登录/领奖/剧情界面失败，继续返回主界面");
+            return false;
+        }
     }
 
     /// <summary>
@@ -123,6 +177,9 @@ public partial class ScriptService
             var restartCfg = waitForMainUi && BetterGenshinImpact.Service.Execution.CoordinatedHoeingScope.IsActive
                              && TaskContext.Instance().Config.GenshinStartConfig is { RestartGameWhenNotReadyInMultiplayer: true } cfg
                 ? cfg : null;
+            // 普通任务（含配置组、一条龙、独立任务）卡在地图、F1 冒险之证等界面时，每 30 秒尝试返回主界面一次；
+            // 远程冷启动的前台交接由 RemoteStartOverlayRecovery 负责，不在这里发 Esc。
+            var genericSoftRecover = waitForMainUi && restartCfg == null && overlayRecovery == null;
             await GameTaskStartupGate.PrepareWithResourceUpdateAsync(waitForMainUi,
                 token => runtime.IsRunning ? Task.FromResult(true)
                     : remoteColdStart ? runtime.StartForRemoteColdGroupAsync(token) : runtime.StartAsync(token),
@@ -165,8 +222,18 @@ public partial class ScriptService
                 }, ct, VerifyOwnership,
                 restartGame: restartCfg == null ? null : (token, verifyNoUpdate) => RestartGameForStartupAsync(runtime, restartCfg, token, VerifyOwnership, verifyNoUpdate),
                 restartAfter: restartCfg == null ? null : TimeSpan.FromSeconds(Math.Max(30, restartCfg.MultiplayerRestartGameAfterSeconds)),
-                softRecover: restartCfg == null ? null : (token, verifyNoUpdate) => SoftRecoverToMainUiAsync(token, VerifyOwnership, verifyNoUpdate),
-                softRecoverAfter: restartCfg == null ? null : TimeSpan.FromSeconds(Math.Min(60, Math.Max(30, restartCfg.MultiplayerRestartGameAfterSeconds) / 2)),
+                softRecover: restartCfg != null
+                    ? (token, verifyNoUpdate) => SoftRecoverToMainUiAsync(token, VerifyOwnership, verifyNoUpdate,
+                        "联机组队阶段游戏仍未就绪，尝试返回主界面一次")
+                    : genericSoftRecover
+                        ? (token, verifyNoUpdate) => SoftRecoverToMainUiAsync(token, VerifyOwnership, verifyNoUpdate,
+                            "当前不在游戏主界面，尝试返回主界面（可自行按 ESC 提前结束等待），下次尝试约30秒后...")
+                        : null,
+                softRecoverAfter: restartCfg != null
+                    ? TimeSpan.FromSeconds(Math.Min(60, Math.Max(30, restartCfg.MultiplayerRestartGameAfterSeconds) / 2))
+                    : genericSoftRecover ? TimeSpan.FromSeconds(30) : null,
+                // 联机锄地保持原来的"只恢复一次再重启"；普通任务改为每 30 秒重试，直到 5 分钟超时。
+                softRecoverRepeatAfter: genericSoftRecover ? TimeSpan.FromSeconds(30) : null,
                 logger: TaskControl.Logger);
             VerifyOwnership();
             return TaskRunResult.Ran;
