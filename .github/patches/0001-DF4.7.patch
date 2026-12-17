@@ -1,5 +1,5 @@
 diff --git a/.github/workflows/publish.yml b/.github/workflows/publish.yml
-index 7aaff6e96..687229932 100644
+index db2f32e58..70c7e89b0 100644
 --- a/.github/workflows/publish.yml
 +++ b/.github/workflows/publish.yml
 @@ -5,11 +5,11 @@ on:
@@ -116,10 +116,10 @@ index 7aaff6e96..687229932 100644
      steps:
        - name: Enable Git long paths
          shell: pwsh
-@@ -514,10 +514,27 @@ jobs:
-         with:
-           name: BetterGI_OnlineInst
-           path: dist/BetterGI/BetterGI.update.exe
+@@ -502,10 +502,27 @@ jobs:
+           name: BetterGI_Split
+           path: dist/split
+           if-no-files-found: error
 +      - name: 📤 追加安装器到 Release
 +        if: ${{ inputs.create-release }}
 +        uses: softprops/action-gh-release@v1
@@ -144,7 +144,7 @@ index 7aaff6e96..687229932 100644
      steps:
        - name: Enable Git long paths
          shell: pwsh
-@@ -626,25 +643,13 @@ jobs:
+@@ -614,25 +631,13 @@ jobs:
            name: BetterGI_Setup
            path: BetterGI_Setup_v${{ needs.validate.outputs.version }}.exe
            if-no-files-found: error
@@ -173,7 +173,7 @@ index 7aaff6e96..687229932 100644
            body: |
              ${{ inputs['release-notes'] || '请在下方 Assets 下载 .exe 安装包或 .7z 完整压缩包。升级前请备份 User 和助手配置。' }}
  
-@@ -652,35 +657,30 @@ jobs:
+@@ -640,35 +645,30 @@ jobs:
            prerelease: ${{ contains(needs.validate.outputs.version, '-') }}
            fail_on_unmatched_files: true
            files: |
@@ -479,10 +479,10 @@ index 1ce9bd3a1..4c4aef7eb 100644
          RegisteredModels.Add(model);
          return model;
 diff --git a/BetterGenshinImpact/GameTask/AutoPathing/PathExecutor.cs b/BetterGenshinImpact/GameTask/AutoPathing/PathExecutor.cs
-index d9f10160a..0480dad55 100644
+index f59f0027a..563435031 100644
 --- a/BetterGenshinImpact/GameTask/AutoPathing/PathExecutor.cs
 +++ b/BetterGenshinImpact/GameTask/AutoPathing/PathExecutor.cs
-@@ -4761,6 +4761,16 @@ public partial class PathExecutor
+@@ -4764,6 +4764,16 @@ public partial class PathExecutor
              if (pickup is { IsDisposed: false } && pickup.ReachedToken.IsCancellationRequested)
                  return plannedPickupResume;
  
@@ -622,7 +622,7 @@ index 616cf0394..f6c7caf7f 100644
                      catch (ResourceUpdateInterruptedRecoveryException) { }
                      catch (GameResourceUpdateTimeoutException) { throw; }
 diff --git a/BetterGenshinImpact/Service/ScriptService.Startup.cs b/BetterGenshinImpact/Service/ScriptService.Startup.cs
-index 5d7f797c3..c46a65a83 100644
+index 59fd40c9b..2c50a9cbc 100644
 --- a/BetterGenshinImpact/Service/ScriptService.Startup.cs
 +++ b/BetterGenshinImpact/Service/ScriptService.Startup.cs
 @@ -20,10 +20,22 @@ public partial class ScriptService
@@ -858,7 +858,7 @@ index 9e2ce69d3..075283baf 100644
                      <Grid Margin="16" Visibility="{Binding PathingConfig.IsDisableAutoFetchDispatch, Converter={StaticResource BooleanToVisibilityRevertConverter}}">
                          <Grid.RowDefinitions>
 diff --git a/BetterGenshinImpact/ViewModel/MainWindowViewModel.cs b/BetterGenshinImpact/ViewModel/MainWindowViewModel.cs
-index 5e23d29ed..28a569591 100644
+index a59b52747..6bfb304fe 100644
 --- a/BetterGenshinImpact/ViewModel/MainWindowViewModel.cs
 +++ b/BetterGenshinImpact/ViewModel/MainWindowViewModel.cs
 @@ -132,6 +132,11 @@ public partial class MainWindowViewModel : ObservableObject, IViewModel
