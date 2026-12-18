@@ -479,10 +479,10 @@ index 1ce9bd3a1..4c4aef7eb 100644
          RegisteredModels.Add(model);
          return model;
 diff --git a/BetterGenshinImpact/GameTask/AutoPathing/PathExecutor.cs b/BetterGenshinImpact/GameTask/AutoPathing/PathExecutor.cs
-index f59f0027a..563435031 100644
+index 69f788b18..958944ac7 100644
 --- a/BetterGenshinImpact/GameTask/AutoPathing/PathExecutor.cs
 +++ b/BetterGenshinImpact/GameTask/AutoPathing/PathExecutor.cs
-@@ -4764,6 +4764,16 @@ public partial class PathExecutor
+@@ -4778,6 +4778,16 @@ public partial class PathExecutor
              if (pickup is { IsDisposed: false } && pickup.ReachedToken.IsCancellationRequested)
                  return plannedPickupResume;
  
@@ -559,7 +559,7 @@ index 186030b46..ae72da226 100644
          await new ReturnMainUiTask().Start(ct);
          ct.ThrowIfCancellationRequested();
 diff --git a/BetterGenshinImpact/Service/GameTaskStartupGate.cs b/BetterGenshinImpact/Service/GameTaskStartupGate.cs
-index 616cf0394..f6c7caf7f 100644
+index ce269f36f..7395fdb7f 100644
 --- a/BetterGenshinImpact/Service/GameTaskStartupGate.cs
 +++ b/BetterGenshinImpact/Service/GameTaskStartupGate.cs
 @@ -30,12 +30,13 @@ internal static class GameTaskStartupGate
@@ -584,9 +584,9 @@ index 616cf0394..f6c7caf7f 100644
          TimeSpan? softRecoverAfter = null,
 +        TimeSpan? softRecoverRepeatAfter = null,
          ILogger? logger = null,
-         GameResourceUpdateWait? existingResourceUpdateWait = null)
-     {
-@@ -109,8 +111,10 @@ internal static class GameTaskStartupGate
+         GameResourceUpdateWait? existingResourceUpdateWait = null,
+         Func<CancellationToken, Task>? waitForPurchase = null)
+@@ -110,8 +112,10 @@ internal static class GameTaskStartupGate
          }
  
          // 到点仍未就绪时只重启一次；重启后重新计时，给新游戏完整的就绪等待时间。
@@ -599,7 +599,7 @@ index 616cf0394..f6c7caf7f 100644
          var restartPending = restartGame != null && restartAfter is { } after && after > TimeSpan.Zero;
          await Task.Run(async () =>
          {
-@@ -130,7 +134,8 @@ internal static class GameTaskStartupGate
+@@ -138,7 +142,8 @@ internal static class GameTaskStartupGate
                      var elapsed = timeProvider.GetElapsedTime(start);
                      var fresh = !updateExitFrame.HasValue || observation.FrameIdentity != updateExitFrame;
                      if (fresh && observation.FrameIdentity.HasValue) updateExitFrame = null;
@@ -609,7 +609,7 @@ index 616cf0394..f6c7caf7f 100644
                      {
                          recover = true;
                          return;
-@@ -163,7 +168,10 @@ internal static class GameTaskStartupGate
+@@ -171,7 +176,10 @@ internal static class GameTaskStartupGate
  
                  if (recover)
                  {
@@ -622,7 +622,7 @@ index 616cf0394..f6c7caf7f 100644
                      catch (ResourceUpdateInterruptedRecoveryException) { }
                      catch (GameResourceUpdateTimeoutException) { throw; }
 diff --git a/BetterGenshinImpact/Service/ScriptService.Startup.cs b/BetterGenshinImpact/Service/ScriptService.Startup.cs
-index 59fd40c9b..2c50a9cbc 100644
+index f425bdf2a..e653c07d7 100644
 --- a/BetterGenshinImpact/Service/ScriptService.Startup.cs
 +++ b/BetterGenshinImpact/Service/ScriptService.Startup.cs
 @@ -20,10 +20,22 @@ public partial class ScriptService
@@ -707,17 +707,17 @@ index 59fd40c9b..2c50a9cbc 100644
      /// <summary>
      /// 联机组队阶段游戏长时间进不了主界面：关闭游戏并按 1920x1080 窗口化参数重启一次。
      /// 返回 false 表示没有重启（取不到启动路径等），游戏保持原状。
-@@ -123,6 +177,9 @@ public partial class ScriptService
-             var restartCfg = waitForMainUi && BetterGenshinImpact.Service.Execution.CoordinatedHoeingScope.IsActive
+@@ -125,6 +179,9 @@ public partial class ScriptService
                               && TaskContext.Instance().Config.GenshinStartConfig is { RestartGameWhenNotReadyInMultiplayer: true } cfg
                  ? cfg : null;
+             if (scope?.Purchase is { } purchase) await purchase.WaitForInputAsync(ct);
 +            // 普通任务（含配置组、一条龙、独立任务）卡在地图、F1 冒险之证等界面时，每 30 秒尝试返回主界面一次；
 +            // 远程冷启动的前台交接由 RemoteStartOverlayRecovery 负责，不在这里发 Esc。
 +            var genericSoftRecover = waitForMainUi && restartCfg == null && overlayRecovery == null;
              await GameTaskStartupGate.PrepareWithResourceUpdateAsync(waitForMainUi,
                  token => runtime.IsRunning ? Task.FromResult(true)
                      : remoteColdStart ? runtime.StartForRemoteColdGroupAsync(token) : runtime.StartAsync(token),
-@@ -165,8 +222,18 @@ public partial class ScriptService
+@@ -170,8 +227,18 @@ public partial class ScriptService
                  }, ct, VerifyOwnership,
                  restartGame: restartCfg == null ? null : (token, verifyNoUpdate) => RestartGameForStartupAsync(runtime, restartCfg, token, VerifyOwnership, verifyNoUpdate),
                  restartAfter: restartCfg == null ? null : TimeSpan.FromSeconds(Math.Max(30, restartCfg.MultiplayerRestartGameAfterSeconds)),
@@ -735,7 +735,7 @@ index 59fd40c9b..2c50a9cbc 100644
 +                    : genericSoftRecover ? TimeSpan.FromSeconds(30) : null,
 +                // 联机锄地保持原来的"只恢复一次再重启"；普通任务改为每 30 秒重试，直到 5 分钟超时。
 +                softRecoverRepeatAfter: genericSoftRecover ? TimeSpan.FromSeconds(30) : null,
-                 logger: TaskControl.Logger);
+                 logger: TaskControl.Logger, waitForPurchase: scope?.Purchase is { } run ? run.WaitForInputAsync : null);
              VerifyOwnership();
              return TaskRunResult.Ran;
 diff --git a/BetterGenshinImpact/View/Pages/CommonSettingsPage.xaml b/BetterGenshinImpact/View/Pages/CommonSettingsPage.xaml
