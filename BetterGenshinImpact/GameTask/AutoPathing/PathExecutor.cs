@@ -3419,6 +3419,7 @@ public partial class PathExecutor
             if (text.Contains("探索派遣奖励"))
             {
                 changeBigMap = true;
+                var dispatchSucceeded = false;
                 Logger.LogInformation("开始自动领取派遣任务！");
                 try
                 {
@@ -3426,16 +3427,19 @@ public partial class PathExecutor
                     await RunnerContext.Instance.StopAutoPickRunTask(
                         async () => await new GoToAdventurersGuildTask().Start(adventurersGuildCountry, ct, null, true),
                         5);
+                    dispatchSucceeded = true;
                     Logger.LogInformation("自动领取派遣结束，回归原任务！");
                 }
                 catch (Exception e)
                 {
-                    Logger.LogInformation("未知原因，发生异常，尝试继续执行任务！");
+                    Logger.LogWarning(e, "自动领取派遣失败，尝试继续执行任务！");
+                    await new ReturnMainUiTask().Start(ct);
                 }
                 finally
                 {
                     RunnerContext.Instance.isAutoFetchDispatch = false;
-                    _lastGetExpeditionRewardsTime = DateTime.UtcNow; // 无论成功与否都更新时间
+                    // 仅成功时进入冷却，失败后仍允许再次触发自动派遣
+                    if (dispatchSucceeded) _lastGetExpeditionRewardsTime = DateTime.UtcNow;
                 }
             }
         }
