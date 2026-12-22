@@ -127,6 +127,20 @@ public partial class NotificationConfig : ObservableObject
     /// </summary>
     [ObservableProperty] private bool _includeScreenShot = true;
 
+    /// <summary>
+    ///     通知截图压缩目标（常用 16:9 分辨率；None 表示不压缩）。
+    /// </summary>
+    [ObservableProperty] private NotificationScreenshotSize _screenshotSize = NotificationScreenshotCompressor.DefaultSize;
+
+    partial void OnScreenshotSizeChanged(NotificationScreenshotSize value)
+    {
+        var normalized = NotificationScreenshotCompressor.NormalizeSize(value);
+        if (normalized != value)
+        {
+            ScreenshotSize = normalized;
+        }
+    }
+
 
     [ObservableProperty] private string _notificationEventSubscribe = string.Empty;
 
