@@ -390,6 +390,13 @@ public partial class AllConfig : ObservableObject
 
     public void OnNotificationPropertyChanged(object? sender, PropertyChangedEventArgs args)
     {
+        // 截图缩放比例在每次发送时实时读取，不需要重建通知器；
+        // 否则拖动滑块会连续触发 RefreshNotifiers，反复释放并重建各通知渠道。
+        if (args.PropertyName == nameof(NotificationConfig.ScreenshotScalePercent))
+        {
+            return;
+        }
+
         NotificationService.Instance().RefreshNotifiers();
     }
 }

@@ -495,6 +495,7 @@ public class NotificationService : IHostedService, IDisposable
         var testData = CreateTestNotificationData();
         try
         {
+            CompressScreenshotIfNeeded(testData);
             // 测试发送走管理器入口，纳入在途租约计数，避免发送期间释放通知器资源
             var error = await _notifierManager.SendTestAsync<T>(testData);
             return error == null ? NotificationTestResult.Success() : NotificationTestResult.Error(error);
@@ -560,6 +561,7 @@ public class NotificationService : IHostedService, IDisposable
         try
         {
             AddScreenshotIfNeeded(notificationData);
+            CompressScreenshotIfNeeded(notificationData);
             await _notifierManager.SendNotificationToAllAsync(notificationData);
         }
         catch (Exception ex)
@@ -606,6 +608,31 @@ public class NotificationService : IHostedService, IDisposable
         catch (Exception ex)
         {
             TaskControl.Logger.LogDebug(ex, "补充通知截图失败");
+        }
+    }
+
+    /// <summary>
+    ///     按配置的比例缩小通知截图，让所有通知渠道发送的图片体积同步减小。
+    ///     所有通知器共享同一张处理后的截图，避免各自重复缩放。
+    /// </summary>
+    private void CompressScreenshotIfNeeded(BaseNotificationData notificationData)
+    {
+        var screenshot = notificationData.Screenshot;
+        if (screenshot == null)
+        {
+            return;
+        }
+
+        var scalePercent = _notificationConfig?.ScreenshotScalePercent
+                           ?? NotificationScreenshotCompressor.DefaultScalePercent;
+        try
+        {
+            NotificationScreenshotCompressor.TryScale(screenshot, scalePercent);
+        }
+        catch (Exception ex)
+        {
+            // 缩放失败时保留原图继续发送，不因压缩影响通知送达
+            TaskControl.Logger.LogDebug(ex, "缩放通知截图失败");
         }
     }
 

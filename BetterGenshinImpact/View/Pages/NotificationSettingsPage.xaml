@@ -90,6 +90,48 @@
                     <ui:TextBlock Grid.Row="0"
                                   Grid.Column="0"
                                   FontTypography="Body"
+                                  Text="{i18n:T 通知截图缩放比例}"
+                                  TextWrapping="Wrap" />
+                    <ui:TextBlock Grid.Row="1"
+                                  Grid.Column="0"
+                                  Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
+                                  Text="{i18n:T 按原始尺寸的百分比缩小通知截图，数值越小图片越小；100% 保持原图}"
+                                  TextWrapping="Wrap" />
+                    <StackPanel Grid.Row="0"
+                                Grid.RowSpan="2"
+                                Grid.Column="1"
+                                Margin="0,0,36,0"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Center"
+                                IsEnabled="{Binding Config.NotificationConfig.IncludeScreenShot}"
+                                Orientation="Horizontal">
+                        <Slider Width="180"
+                                VerticalAlignment="Center"
+                                IsSnapToTickEnabled="True"
+                                Maximum="100"
+                                Minimum="10"
+                                TickFrequency="5"
+                                Value="{Binding Config.NotificationConfig.ScreenshotScalePercent, Mode=TwoWay}" />
+                        <TextBlock MinWidth="48"
+                                   Margin="12,0,0,0"
+                                   VerticalAlignment="Center"
+                                   FontFamily="Cascadia Mono, Consolas, Courier New, monospace"
+                                   FontSize="14"
+                                   Text="{Binding Config.NotificationConfig.ScreenshotScalePercent, StringFormat={}{0}%}" />
+                    </StackPanel>
+                </Grid>
+                <Grid Margin="16">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <ui:TextBlock Grid.Row="0"
+                                  Grid.Column="0"
+                                  FontTypography="Body"
                                   Text="{i18n:T 一条龙结束发送汇总通知}"
                                   TextWrapping="Wrap" />
                     <ui:TextBlock Grid.Row="1"

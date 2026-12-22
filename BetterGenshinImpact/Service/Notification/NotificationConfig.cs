@@ -127,6 +127,20 @@ public partial class NotificationConfig : ObservableObject
     /// </summary>
     [ObservableProperty] private bool _includeScreenShot = true;
 
+    /// <summary>
+    ///     通知截图缩放比例（百分比，10-100）。100 保持原始尺寸，数值越小发送的图片越小。
+    /// </summary>
+    [ObservableProperty] private int _screenshotScalePercent = NotificationScreenshotCompressor.DefaultScalePercent;
+
+    partial void OnScreenshotScalePercentChanged(int value)
+    {
+        var normalized = NotificationScreenshotCompressor.NormalizeScalePercent(value);
+        if (normalized != value)
+        {
+            ScreenshotScalePercent = normalized;
+        }
+    }
+
 
     [ObservableProperty] private string _notificationEventSubscribe = string.Empty;
 
