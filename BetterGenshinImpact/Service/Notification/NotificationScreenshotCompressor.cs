@@ -6,70 +6,98 @@ using SixLabors.ImageSharp.Processing;
 namespace BetterGenshinImpact.Service.Notification;
 
 /// <summary>
-/// 通知截图按比例缩放。只缩小分辨率，编码格式仍由各通知渠道决定。
+/// 通知截图压缩目标。None 表示不压缩（保持原图）。
+/// 其余项为常用 16:9 分辨率宽（高由 16:9 推算）。
+/// </summary>
+public enum NotificationScreenshotSize
+{
+    None = 0,
+    Width1920 = 1920,
+    Width1600 = 1600,
+    Width1280 = 1280,
+    Width960 = 960,
+    Width640 = 640,
+}
+
+/// <summary>
+/// 通知截图按目标 16:9 分辨率等比缩小。
+/// 只缩小分辨率，不改编码格式；不压缩时直接保留原图。
 /// </summary>
 public static class NotificationScreenshotCompressor
 {
-    /// <summary>允许的最小缩放比例（百分比）。</summary>
-    public const int MinScalePercent = 10;
+    public const int TargetAspectWidth = 16;
+    public const int TargetAspectHeight = 9;
+    public const NotificationScreenshotSize DefaultSize = NotificationScreenshotSize.Width1280;
 
-    /// <summary>最大缩放比例（百分比），100 表示保持原始尺寸。</summary>
-    public const int MaxScalePercent = 100;
+    /// <summary>将配置值归一化到已定义的压缩目标；未知值回落到默认 1280×720。</summary>
+    public static NotificationScreenshotSize NormalizeSize(NotificationScreenshotSize size)
+        => Enum.IsDefined(size) ? size : DefaultSize;
 
-    /// <summary>默认缩放比例（百分比），适度缩小以减小通知图片体积，同时保持文字可读。</summary>
-    public const int DefaultScalePercent = 80;
+    /// <summary>根据目标分辨率获取宽高；None 或无有效目标时返回 null。</summary>
+    public static (int Width, int Height)? GetTargetSize(NotificationScreenshotSize size)
+    {
+        var normalized = NormalizeSize(size);
+        if (normalized == NotificationScreenshotSize.None)
+        {
+            return null;
+        }
+
+        var width = (int)normalized;
+        return (width, width * TargetAspectHeight / TargetAspectWidth);
+    }
 
     /// <summary>
-    /// 将配置的比例归一化到允许范围；越界值回落到默认值（80%），避免异常配置把截图缩得过小。
+    /// 计算等比缩放后的尺寸：按目标宽度与高度分别取较小的缩放比，确保不拉伸且不超过目标 16:9 框。
+    /// 不压缩时返回原尺寸；结果不会大于原图，也不会缩到 0。
     /// </summary>
-    public static int NormalizeScalePercent(int scalePercent)
-        => scalePercent is < MinScalePercent or > MaxScalePercent ? DefaultScalePercent : scalePercent;
-
-    /// <summary>
-    /// 计算按比例缩放后的尺寸：宽高同比例缩小，结果至少为 1 像素。
-    /// 比例无效或为 100% 时返回原始尺寸。
-    /// </summary>
-    public static (int Width, int Height) ComputeScaledSize(int width, int height, int scalePercent)
+    public static (int Width, int Height) ComputeScaledSize(int width, int height, NotificationScreenshotSize size)
     {
         if (width <= 0 || height <= 0)
         {
             return (Math.Max(1, width), Math.Max(1, height));
         }
 
-        var percent = NormalizeScalePercent(scalePercent);
-        if (percent >= MaxScalePercent)
+        var target = GetTargetSize(size);
+        if (target == null)
         {
             return (width, height);
         }
 
-        var scaledWidth = Math.Max(1, (int)Math.Round(width * percent / 100.0, MidpointRounding.AwayFromZero));
-        var scaledHeight = Math.Max(1, (int)Math.Round(height * percent / 100.0, MidpointRounding.AwayFromZero));
-        return (scaledWidth, scaledHeight);
+        var ratio = Math.Min((double)target.Value.Width / width, (double)target.Value.Height / height);
+        if (ratio >= 1.0)
+        {
+            return (width, height);
+        }
+
+        return (
+            Math.Max(1, (int)Math.Round(width * ratio, MidpointRounding.AwayFromZero)),
+            Math.Max(1, (int)Math.Round(height * ratio, MidpointRounding.AwayFromZero))
+        );
     }
 
     /// <summary>
-    /// 按配置的比例原地缩小截图。返回是否实际改变了尺寸。
-    /// 空图、100% 或尺寸没有变化时不处理。
+    /// 按目标 16:9 分辨率原地缩小截图。返回是否实际改变了尺寸。
+    /// None、空图、目标大于原图或尺寸没有变化时不处理。
     /// </summary>
-    public static bool TryScale(Image<Rgb24>? image, int scalePercent)
+    public static bool TryScale(Image<Rgb24>? image, NotificationScreenshotSize size)
     {
         if (image == null || image.Width <= 0 || image.Height <= 0)
         {
             return false;
         }
 
-        var (width, height) = ComputeScaledSize(image.Width, image.Height, scalePercent);
-        if (width == image.Width && height == image.Height)
+        if (NormalizeSize(size) == NotificationScreenshotSize.None)
         {
             return false;
         }
 
-        // 宽高已经按同一比例算好，这里按目标尺寸精确缩放。
-        image.Mutate(context => context.Resize(new ResizeOptions
+        var (targetWidth, targetHeight) = ComputeScaledSize(image.Width, image.Height, size);
+        if (targetWidth == image.Width && targetHeight == image.Height)
         {
-            Size = new Size(width, height),
-            Mode = ResizeMode.Stretch
-        }));
+            return false;
+        }
+
+        image.Mutate(context => context.Resize(targetWidth, targetHeight));
         return true;
     }
 }

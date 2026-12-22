@@ -612,7 +612,7 @@ public class NotificationService : IHostedService, IDisposable
     }
 
     /// <summary>
-    ///     按配置的比例缩小通知截图，让所有通知渠道发送的图片体积同步减小。
+    ///     按配置的 16:9 分辨率缩小通知截图，让所有通知渠道发送的图片体积同步减小。
     ///     所有通知器共享同一张处理后的截图，避免各自重复缩放。
     /// </summary>
     private void CompressScreenshotIfNeeded(BaseNotificationData notificationData)
@@ -623,11 +623,11 @@ public class NotificationService : IHostedService, IDisposable
             return;
         }
 
-        var scalePercent = _notificationConfig?.ScreenshotScalePercent
-                           ?? NotificationScreenshotCompressor.DefaultScalePercent;
+        var size = _notificationConfig?.ScreenshotSize
+                   ?? NotificationScreenshotCompressor.DefaultSize;
         try
         {
-            NotificationScreenshotCompressor.TryScale(screenshot, scalePercent);
+            NotificationScreenshotCompressor.TryScale(screenshot, size);
         }
         catch (Exception ex)
         {
