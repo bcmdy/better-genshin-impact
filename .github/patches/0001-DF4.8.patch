@@ -416,10 +416,10 @@ index e7cba0a08..a02f00b89 100644
      private static readonly object UserRootGate = new();
      private static string _startUpPath = AppContext.BaseDirectory;
 diff --git a/BetterGenshinImpact/Core/Config/PathingPartyConfig.cs b/BetterGenshinImpact/Core/Config/PathingPartyConfig.cs
-index 273583ead..2e5262da7 100644
+index 83b31dd20..98c33700d 100644
 --- a/BetterGenshinImpact/Core/Config/PathingPartyConfig.cs
 +++ b/BetterGenshinImpact/Core/Config/PathingPartyConfig.cs
-@@ -326,6 +326,9 @@ public partial class PathingPartyConfig : ObservableObject, IJsonOnDeserialized
+@@ -498,6 +498,9 @@ public partial class PathingPartyConfig : ObservableObject, IJsonOnDeserialized
      [ObservableProperty]
      private bool _enablePickupTargetCount = false;
      
@@ -497,10 +497,10 @@ index 1ce9bd3a1..4c4aef7eb 100644
          RegisteredModels.Add(model);
          return model;
 diff --git a/BetterGenshinImpact/GameTask/AutoPathing/PathExecutor.cs b/BetterGenshinImpact/GameTask/AutoPathing/PathExecutor.cs
-index e3af24ffe..fa96d2cdf 100644
+index 0f13c7165..0fc516c6a 100644
 --- a/BetterGenshinImpact/GameTask/AutoPathing/PathExecutor.cs
 +++ b/BetterGenshinImpact/GameTask/AutoPathing/PathExecutor.cs
-@@ -3419,6 +3419,7 @@ public partial class PathExecutor
+@@ -3487,6 +3487,7 @@ public partial class PathExecutor
              if (text.Contains("探索派遣奖励"))
              {
                  changeBigMap = true;
@@ -508,7 +508,7 @@ index e3af24ffe..fa96d2cdf 100644
                  Logger.LogInformation("开始自动领取派遣任务！");
                  try
                  {
-@@ -3426,16 +3427,19 @@ public partial class PathExecutor
+@@ -3494,16 +3495,19 @@ public partial class PathExecutor
                      await RunnerContext.Instance.StopAutoPickRunTask(
                          async () => await new GoToAdventurersGuildTask().Start(adventurersGuildCountry, ct, null, true),
                          5);
@@ -530,7 +530,7 @@ index e3af24ffe..fa96d2cdf 100644
                  }
              }
          }
-@@ -4788,6 +4792,16 @@ public partial class PathExecutor
+@@ -5210,6 +5214,16 @@ public partial class PathExecutor
              if (pickup is { IsDisposed: false } && pickup.ReachedToken.IsCancellationRequested)
                  return plannedPickupResume;
  
@@ -591,7 +591,7 @@ index f956d8494..13e04b595 100644
      }
  }
 diff --git a/BetterGenshinImpact/GameTask/AutoTrackPath/TpTaskFastDrag.cs b/BetterGenshinImpact/GameTask/AutoTrackPath/TpTaskFastDrag.cs
-index 352bba6df..bfa4cce42 100644
+index e5c1e5813..6d9213bea 100644
 --- a/BetterGenshinImpact/GameTask/AutoTrackPath/TpTaskFastDrag.cs
 +++ b/BetterGenshinImpact/GameTask/AutoTrackPath/TpTaskFastDrag.cs
 @@ -1041,6 +1041,45 @@ public class TpTaskFastDrag
@@ -850,7 +850,7 @@ index 186030b46..705af062e 100644
          await new ReturnMainUiTask().Start(ct);
          ct.ThrowIfCancellationRequested();
 diff --git a/BetterGenshinImpact/Service/GameTaskStartupGate.cs b/BetterGenshinImpact/Service/GameTaskStartupGate.cs
-index ce269f36f..7395fdb7f 100644
+index 7b9c8a125..46436422e 100644
 --- a/BetterGenshinImpact/Service/GameTaskStartupGate.cs
 +++ b/BetterGenshinImpact/Service/GameTaskStartupGate.cs
 @@ -30,12 +30,13 @@ internal static class GameTaskStartupGate
@@ -876,8 +876,8 @@ index ce269f36f..7395fdb7f 100644
 +        TimeSpan? softRecoverRepeatAfter = null,
          ILogger? logger = null,
          GameResourceUpdateWait? existingResourceUpdateWait = null,
-         Func<CancellationToken, Task>? waitForPurchase = null)
-@@ -110,8 +112,10 @@ internal static class GameTaskStartupGate
+         Func<CancellationToken, Task>? waitForPurchase = null,
+@@ -112,8 +114,10 @@ internal static class GameTaskStartupGate
          }
  
          // 到点仍未就绪时只重启一次；重启后重新计时，给新游戏完整的就绪等待时间。
@@ -890,17 +890,20 @@ index ce269f36f..7395fdb7f 100644
          var restartPending = restartGame != null && restartAfter is { } after && after > TimeSpan.Zero;
          await Task.Run(async () =>
          {
-@@ -138,7 +142,8 @@ internal static class GameTaskStartupGate
+@@ -140,8 +144,10 @@ internal static class GameTaskStartupGate
                      var elapsed = timeProvider.GetElapsedTime(start);
                      var fresh = !updateExitFrame.HasValue || observation.FrameIdentity != updateExitFrame;
                      if (fresh && observation.FrameIdentity.HasValue) updateExitFrame = null;
--                    if (fresh && softRecoverPending && elapsed >= softRecoverAfter!.Value)
+-                    // 窗口尚在还原或任务暂停时，只等待窗口和新画面，保留原有的一次恢复/重启机会。
+-                    if (fresh && softRecoverPending && elapsed >= softRecoverAfter!.Value && canRecover?.Invoke() != false)
 +                    // 重复软恢复不能顶掉超时：到点后仍按原规则结束等待，避免无限恢复而不执行任务。
-+                    if (fresh && softRecoverNextDue is { } softDue && elapsed >= softDue && elapsed < limit)
++                    // 窗口尚在还原或任务暂停时，只等待窗口和新画面，保留恢复/重启机会。
++                    if (fresh && softRecoverNextDue is { } softDue && elapsed >= softDue && elapsed < limit
++                        && canRecover?.Invoke() != false)
                      {
                          recover = true;
                          return;
-@@ -171,7 +176,10 @@ internal static class GameTaskStartupGate
+@@ -174,7 +180,10 @@ internal static class GameTaskStartupGate
  
                  if (recover)
                  {
@@ -910,7 +913,7 @@ index ce269f36f..7395fdb7f 100644
 +                        ? timeProvider.GetElapsedTime(start) + repeat
 +                        : null;
                      try { await softRecover!(ct, VerifyNoUpdateBeforeInput); }
-                     catch (ResourceUpdateInterruptedRecoveryException) { }
+                     catch (StartupRecoveryDeferredException) { }
                      catch (GameResourceUpdateTimeoutException) { throw; }
 diff --git a/BetterGenshinImpact/Service/Notification/NotificationConfig.cs b/BetterGenshinImpact/Service/Notification/NotificationConfig.cs
 index ae10f21bd..92b1746ae 100644
@@ -1099,7 +1102,7 @@ index b62c6a00a..1f7f587e3 100644
      ///     向所有通知器发送通知（非阻塞方法）
      /// </summary>
 diff --git a/BetterGenshinImpact/Service/ScriptService.Startup.cs b/BetterGenshinImpact/Service/ScriptService.Startup.cs
-index f425bdf2a..e653c07d7 100644
+index 7ff06e265..c66a85458 100644
 --- a/BetterGenshinImpact/Service/ScriptService.Startup.cs
 +++ b/BetterGenshinImpact/Service/ScriptService.Startup.cs
 @@ -20,10 +20,22 @@ public partial class ScriptService
@@ -1184,7 +1187,7 @@ index f425bdf2a..e653c07d7 100644
      /// <summary>
      /// 联机组队阶段游戏长时间进不了主界面：关闭游戏并按 1920x1080 窗口化参数重启一次。
      /// 返回 false 表示没有重启（取不到启动路径等），游戏保持原状。
-@@ -125,6 +179,9 @@ public partial class ScriptService
+@@ -126,6 +180,9 @@ public partial class ScriptService
                               && TaskContext.Instance().Config.GenshinStartConfig is { RestartGameWhenNotReadyInMultiplayer: true } cfg
                  ? cfg : null;
              if (scope?.Purchase is { } purchase) await purchase.WaitForInputAsync(ct);
@@ -1194,7 +1197,7 @@ index f425bdf2a..e653c07d7 100644
              await GameTaskStartupGate.PrepareWithResourceUpdateAsync(waitForMainUi,
                  token => runtime.IsRunning ? Task.FromResult(true)
                      : remoteColdStart ? runtime.StartForRemoteColdGroupAsync(token) : runtime.StartAsync(token),
-@@ -170,8 +227,18 @@ public partial class ScriptService
+@@ -184,8 +241,18 @@ public partial class ScriptService
                  }, ct, VerifyOwnership,
                  restartGame: restartCfg == null ? null : (token, verifyNoUpdate) => RestartGameForStartupAsync(runtime, restartCfg, token, VerifyOwnership, verifyNoUpdate),
                  restartAfter: restartCfg == null ? null : TimeSpan.FromSeconds(Math.Max(30, restartCfg.MultiplayerRestartGameAfterSeconds)),
@@ -1212,9 +1215,9 @@ index f425bdf2a..e653c07d7 100644
 +                    : genericSoftRecover ? TimeSpan.FromSeconds(30) : null,
 +                // 联机锄地保持原来的"只恢复一次再重启"；普通任务改为每 30 秒重试，直到 5 分钟超时。
 +                softRecoverRepeatAfter: genericSoftRecover ? TimeSpan.FromSeconds(30) : null,
-                 logger: TaskControl.Logger, waitForPurchase: scope?.Purchase is { } run ? run.WaitForInputAsync : null);
-             VerifyOwnership();
-             return TaskRunResult.Ran;
+                 logger: TaskControl.Logger, waitForPurchase: scope?.Purchase is { } run ? run.WaitForInputAsync : null,
+                 canRecover: () => !windowRecoveryLogged && !RunnerContext.Instance.IsSuspend
+                     && runtime.Current?.Window is { IsMinimized: false } window
 diff --git a/BetterGenshinImpact/User/I18n/en.json b/BetterGenshinImpact/User/I18n/en.json
 index 5059e5a3d..b99cd08aa 100644
 --- a/BetterGenshinImpact/User/I18n/en.json
@@ -1394,10 +1397,10 @@ index bc258f4b6..2b4a60d32 100644
                      <Grid.RowDefinitions>
                          <RowDefinition Height="Auto" />
 diff --git a/BetterGenshinImpact/View/Pages/View/ScriptGroupConfigView.xaml b/BetterGenshinImpact/View/Pages/View/ScriptGroupConfigView.xaml
-index 9e2ce69d3..075283baf 100644
+index 8c98876a9..50ec4f592 100644
 --- a/BetterGenshinImpact/View/Pages/View/ScriptGroupConfigView.xaml
 +++ b/BetterGenshinImpact/View/Pages/View/ScriptGroupConfigView.xaml
-@@ -219,16 +219,17 @@
+@@ -220,16 +220,17 @@
                              <ColumnDefinition Width="Auto" />
                              <ColumnDefinition Width="Auto" />
                              <ColumnDefinition Width="Auto" />
@@ -1417,7 +1420,7 @@ index 9e2ce69d3..075283baf 100644
                                        TextWrapping="Wrap" />
                          <ui:ToggleSwitch Grid.Row="0"
                                           Grid.RowSpan="2"
-@@ -267,6 +268,27 @@
+@@ -268,6 +269,27 @@
                                        Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
                                        Text="简易等待时间(ms)"
                                        TextWrapping="Wrap" />
@@ -1885,10 +1888,10 @@ index 000000000..6c5620b4b
 +
 +本文档仅记录需求与实施方案，本次不修改上述任何脚本与配置。待确认后另行实施。
 diff --git a/Test/BetterGenshinImpact.UnitTest/ServiceTests/GameTaskStartupGateTests.cs b/Test/BetterGenshinImpact.UnitTest/ServiceTests/GameTaskStartupGateTests.cs
-index 39d251422..8a4c8a838 100644
+index 39d599451..e3c2e8e53 100644
 --- a/Test/BetterGenshinImpact.UnitTest/ServiceTests/GameTaskStartupGateTests.cs
 +++ b/Test/BetterGenshinImpact.UnitTest/ServiceTests/GameTaskStartupGateTests.cs
-@@ -238,6 +238,67 @@ public class GameTaskStartupGateTests
+@@ -350,6 +350,67 @@ public class GameTaskStartupGateTests
          Assert.Equal(0, runs);
      }
  
