@@ -9,6 +9,9 @@ using BetterGenshinImpact.Core.Recognition;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 using BetterGenshinImpact.GameTask.Common;
+using BetterGenshinImpact.GameTask.Common.BgiVision;
+using BetterGenshinImpact.Core.Input;
+using static Vanara.PInvoke.User32;
 
 namespace BetterGenshinImpact.GameTask.Common.Job;
 
@@ -52,6 +55,75 @@ public class NetworkRecovery
 
     private static string NormalizeOcrText(string? text)
         => string.IsNullOrWhiteSpace(text) ? string.Empty : string.Concat(text.Where(c => !char.IsWhiteSpace(c)));
+
+    /// <summary>
+    /// 当前画面是否需要按登录按钮进入游戏（登录、进入游戏确认）。
+    /// 月卡/原石领取属于游戏内弹窗，不应被当成登录门；地图、更换队伍、烹饪、F1、
+    /// 派遣等界面上的“确认/取消”同样不是登录入口，统一交由返回主界面流程收起。
+    /// </summary>
+    private static bool IsLoginScreen(ImageRegion screen)
+    {
+        using var chooseEnter = screen.Find(RecognitionAssets.Get("GameLoading", "ChooseEnterGame", screen));
+        if (chooseEnter.IsExist()) return true;
+        using var enterGame = screen.Find(RecognitionAssets.Get("GameLoading", "EnterGame", screen));
+        return enterGame.IsExist();
+    }
+
+    /// <summary>
+    /// 受保护环境恢复期间推进或退出已知的游戏内遮挡界面。
+    /// 恢复暂停会挂起自动剧情等实时触发器，不能像启动时那样仅“让位”给它们；
+    /// 对话、探索派遣、可关闭弹窗需要在这里主动收尾，未知界面保持不盲按。
+    /// </summary>
+    private static async Task CloseKnownRecoverUiAsync(CancellationToken ct)
+    {
+        using var screen = CaptureToRectArea();
+        if (Bv.IsInMainUi(screen)) return;
+
+        if (Bv.IsInTalkUi(screen))
+        {
+            var talkOptions = new ChooseTalkOptionTask();
+            if (await talkOptions.ClickChatExitUntilMainUi(ct, 6)) return;
+            await talkOptions.SelectLastOptionUntilEnd(ct, null, 6);
+            await Task.Delay(300, ct);
+            return;
+        }
+
+        if (FindExpeditionCollectButton(screen) is { } collect)
+        {
+            Logger.LogInformation("[网络恢复] 识别到探索派遣界面，尝试领取并退出");
+            collect.Click();
+            collect.Dispose();
+            await Task.Delay(1100, ct);
+            using var afterCollect = CaptureToRectArea();
+            if (FindExpeditionRecommitButton(afterCollect) is { } recommit)
+            {
+                recommit.Click();
+                recommit.Dispose();
+                await Task.Delay(500, ct);
+            }
+            InputHub.Foreground.Keyboard.KeyPress(VK.VK_ESCAPE);
+            await Task.Delay(500, ct);
+            return;
+        }
+
+        if (Bv.IsInAnyClosableUi(screen) || Bv.IsInPromptDialog(screen))
+        {
+            InputHub.Foreground.Keyboard.KeyPress(VK.VK_ESCAPE);
+            await Task.Delay(500, ct);
+        }
+    }
+
+    private static Region? FindExpeditionCollectButton(ImageRegion screen)
+    {
+        var region = screen.Find(RecognitionAssets.Get("AutoSkip", "Collect", screen.Width, screen.Height));
+        return region.IsEmpty() ? null : region;
+    }
+
+    private static Region? FindExpeditionRecommitButton(ImageRegion screen)
+    {
+        var region = screen.Find(RecognitionAssets.Get("AutoSkip", "Re", screen.Width, screen.Height));
+        return region.IsEmpty() ? null : region;
+    }
 
     //完成任务标志
     public static bool RecoveryNetworkDone = false;
@@ -154,6 +226,19 @@ public class NetworkRecovery
                 if (verifyMainUi && BetterGenshinImpact.GameTask.Common.BgiVision.Bv.IsInMainUi(ra)) return;
                 Logger.LogWarning("[网络恢复] 正在等待游戏返回主界面");
 
+                // 白名单：只有确认是登录界面才点登录按钮。其余游戏内界面
+                // （地图、更换队伍、烹饪制作、F1、对话、派遣等）不点这里的 OCR 结果，
+                // 由受保护恢复的界面收尾和 ReturnMainUiTask 按 Esc 收起。
+                if (!IsLoginScreen(ra)) return;
+
+                // 月卡/原石领取界面用固定位置关闭，避免误点“确认/取消”以外的登录 OCR 结果。
+                if (Bv.IsInBlessingOfTheWelkinMoon(ra)
+                    || !ra.Find(ElementRecognition.Get("Primogem", ra)).IsEmpty())
+                {
+                    GameCaptureRegion.GameRegion1080PPosClick(100, 100);
+                    return;
+                }
+
                 var tips = ra.Find(ElementAssets.Instance.MiMenuRo);
                 if (tips.IsExist())
                 {
@@ -193,7 +278,14 @@ public class NetworkRecovery
         );
         
         ct.ThrowIfCancellationRequested();
-        if (verifyMainUi && !mainUiAppeared) return;
+        // 确认是登录界面时由上面的点击逻辑推进，停手等待下一轮；
+        // 游戏内对话、派遣和弹窗由受保护恢复主动收尾，不能交给已暂停的自动跳过。
+        if (verifyMainUi && !mainUiAppeared)
+        {
+            using var pending = CaptureToRectArea();
+            if (IsLoginScreen(pending)) return;
+        }
+        if (verifyMainUi) await CloseKnownRecoverUiAsync(ct);
         Logger.LogInformation("[网络恢复] 正在确认主界面，尚未解除暂停");
         await new ReturnMainUiTask().Start(ct);
         ct.ThrowIfCancellationRequested();

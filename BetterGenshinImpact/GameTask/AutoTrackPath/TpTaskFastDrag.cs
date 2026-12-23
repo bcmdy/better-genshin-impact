@@ -1041,6 +1041,45 @@ public class TpTaskFastDrag
             }
             if (!Bv.IsInMainUi(screen))
             {
+                // 对话、派遣和可关闭弹窗由恢复流程主动收尾：恢复暂停期间自动剧情已挂起，
+                // 不能像启动时那样只让位给它，否则原任务会一直停在未知界面。
+                if (Bv.IsInTalkUi(screen))
+                {
+                    var talkOptions = new ChooseTalkOptionTask();
+                    if (await talkOptions.ClickChatExitUntilMainUi(ct, 6)) return false;
+                    await talkOptions.SelectLastOptionUntilEnd(ct, null, 6);
+                    await Delay(300, ct);
+                    using var restoredTalk = CaptureToRectArea();
+                    return Bv.IsInMainUi(restoredTalk);
+                }
+                using (var collect = screen.Find(RecognitionAssets.Get("AutoSkip", "Collect", screen.Width, screen.Height)))
+                {
+                    if (!collect.IsEmpty())
+                    {
+                        Logger.LogInformation("[环境恢复-识别] 识别到探索派遣界面，尝试领取并退出");
+                        collect.Click();
+                        await Delay(1100, ct);
+                        using var afterCollect = CaptureToRectArea();
+                        using (var recommit = afterCollect.Find(RecognitionAssets.Get("AutoSkip", "Re", afterCollect.Width, afterCollect.Height)))
+                        {
+                            if (!recommit.IsEmpty())
+                            {
+                                recommit.Click();
+                                await Delay(500, ct);
+                            }
+                        }
+                        InputHub.Foreground.Keyboard.KeyPress(User32.VK.VK_ESCAPE);
+                        await Delay(500, ct);
+                        return false;
+                    }
+                }
+                if (Bv.IsInAnyClosableUi(screen) || Bv.IsInPromptDialog(screen))
+                {
+                    InputHub.Foreground.Keyboard.KeyPress(User32.VK.VK_ESCAPE);
+                    await Delay(500, ct);
+                    using var restoredClosable = CaptureToRectArea();
+                    return Bv.IsInMainUi(restoredClosable);
+                }
                 // 仅处理明确识别到的派蒙菜单；未知界面继续交给原有60秒保护。
                 using var menuBag = screen.Find(RecognitionAssets.Get("AutoWood", "MenuBag", screen));
                 if (!menuBag.IsExist())
