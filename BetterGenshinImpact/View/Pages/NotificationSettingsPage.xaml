@@ -6,6 +6,7 @@
       xmlns:pages="clr-namespace:BetterGenshinImpact.ViewModel.Pages"
       xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
       xmlns:i18n="clr-namespace:BetterGenshinImpact.Service.I18n"
+      xmlns:notification="clr-namespace:BetterGenshinImpact.Service.Notification"
       Title="NotificationSettingsPage"
       d:DataContext="{d:DesignInstance Type=pages:NotificationSettingsPageViewModel}"
       d:DesignHeight="1500"
@@ -77,6 +78,42 @@
                                      Grid.Column="1"
                                      Margin="0,0,36,0"
                                      IsChecked="{Binding Config.NotificationConfig.IncludeScreenShot, Mode=TwoWay}" />
+                </Grid>
+                <Grid Margin="16">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <ui:TextBlock Grid.Row="0"
+                                  Grid.Column="0"
+                                  FontTypography="Body"
+                                  Text="{i18n:T 通知截图压缩分辨率}"
+                                  TextWrapping="Wrap" />
+                    <ui:TextBlock Grid.Row="1"
+                                  Grid.Column="0"
+                                  Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
+                                  Text="{i18n:T 选择 16:9 目标分辨率缩小通知截图，超过目标才缩小；不压缩则保持原图}"
+                                  TextWrapping="Wrap" />
+                    <ComboBox Grid.Row="0"
+                              Grid.RowSpan="2"
+                              Grid.Column="1"
+                              MinWidth="160"
+                              Margin="0,0,36,0"
+                              VerticalAlignment="Center"
+                              IsEnabled="{Binding Config.NotificationConfig.IncludeScreenShot}"
+                              SelectedValue="{Binding Config.NotificationConfig.ScreenshotSize, Mode=TwoWay}"
+                              SelectedValuePath="Tag">
+                        <ComboBoxItem Content="{i18n:T 不压缩（原图）}" Tag="{x:Static notification:NotificationScreenshotSize.None}" />
+                        <ComboBoxItem Content="1920 × 1080" Tag="{x:Static notification:NotificationScreenshotSize.Width1920}" />
+                        <ComboBoxItem Content="1600 × 900" Tag="{x:Static notification:NotificationScreenshotSize.Width1600}" />
+                        <ComboBoxItem Content="1280 × 720" Tag="{x:Static notification:NotificationScreenshotSize.Width1280}" />
+                        <ComboBoxItem Content="960 × 540" Tag="{x:Static notification:NotificationScreenshotSize.Width960}" />
+                        <ComboBoxItem Content="640 × 360" Tag="{x:Static notification:NotificationScreenshotSize.Width640}" />
+                    </ComboBox>
                 </Grid>
                 <Grid Margin="16">
                     <Grid.RowDefinitions>
