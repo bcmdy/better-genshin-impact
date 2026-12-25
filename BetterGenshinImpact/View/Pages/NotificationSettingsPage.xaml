@@ -111,7 +111,8 @@
                         <ComboBoxItem Content="{i18n:T PNG（无损）}" Tag="{x:Static notification:NotificationScreenshotFormat.Png}" />
                     </ComboBox>
                 </Grid>
-                <Grid Margin="16">
+                <Grid Margin="16"
+                      Visibility="{Binding IsScreenshotQualityVisible, Converter={StaticResource BooleanToVisibilityConverter}}">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
@@ -128,7 +129,7 @@
                     <ui:TextBlock Grid.Row="1"
                                   Grid.Column="0"
                                   Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
-                                  Text="{Binding ScreenshotQualityHintText}"
+                                  Text="{i18n:T 仅适用于 JPEG。数值越低，通常体积越小、细节越少；保持图片分辨率。}"
                                   TextWrapping="Wrap" />
                     <StackPanel Grid.Row="0"
                                 Grid.RowSpan="2"
@@ -138,7 +139,7 @@
                                 Orientation="Horizontal">
                         <Slider Width="160"
                                 VerticalAlignment="Center"
-                                IsEnabled="{Binding IsScreenshotQualityEnabled}"
+                                IsEnabled="{Binding Config.NotificationConfig.IncludeScreenShot}"
                                 IsSnapToTickEnabled="True"
                                 Maximum="100"
                                 Minimum="1"

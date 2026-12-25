@@ -1543,7 +1543,6 @@
   "JPEG 可通过调整质量减小图片体积；PNG 保留无损图像。": "JPEG riduce le dimensioni regolando la qualità; PNG conserva l'immagine senza perdita.",
   "通知截图图片质量": "Qualità immagine screenshot notifica",
   "仅适用于 JPEG。数值越低，通常体积越小、细节越少；保持图片分辨率。": "Valido solo per JPEG. Valori più bassi riducono dimensioni e dettagli; la risoluzione resta invariata.",
-  "PNG 为无损格式，不使用 JPEG 质量设置": "PNG è senza perdita e non utilizza l'impostazione qualità JPEG",
   "通知截图分辨率": "Risoluzione screenshot notifica",
   "单独控制尺寸缩放；选择保持原始分辨率时，只按图片模式和质量编码": "Controlla separatamente il ridimensionamento; mantenendo la risoluzione originale si codifica solo in base a formato e qualità",
   "保持原始分辨率": "Mantieni risoluzione originale",

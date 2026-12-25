@@ -652,7 +652,7 @@ public class NotificationService : IHostedService, IDisposable
 
         // 发送开始时读取一次配置快照
         var size = _notificationConfig?.ScreenshotSize
-                   ?? NotificationScreenshotCompressor.DefaultNewConfigSize;
+                   ?? NotificationScreenshotCompressor.DefaultSize;
         var encodingOptions = NotificationScreenshotEncoder.CreateOptions(_notificationConfig);
         try
         {

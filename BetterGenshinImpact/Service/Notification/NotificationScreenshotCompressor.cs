@@ -27,13 +27,12 @@ public static class NotificationScreenshotCompressor
 {
     public const int TargetAspectWidth = 16;
     public const int TargetAspectHeight = 9;
-    public const NotificationScreenshotSize DefaultSize = NotificationScreenshotSize.Width1280;
-    /// <summary>新配置与缺失分辨率字段的默认档位：保持原始分辨率，仅按图片模式与质量编码。</summary>
-    public const NotificationScreenshotSize DefaultNewConfigSize = NotificationScreenshotSize.None;
+    /// <summary>默认档位：保持原始分辨率，仅按图片模式与质量编码。</summary>
+    public const NotificationScreenshotSize DefaultSize = NotificationScreenshotSize.None;
 
-    /// <summary>将配置值归一化到已定义的压缩目标；未知值回落到新配置默认（保持原尺寸）。</summary>
+    /// <summary>将配置值归一化到已定义的压缩目标；未知值回落到默认（保持原尺寸）。</summary>
     public static NotificationScreenshotSize NormalizeSize(NotificationScreenshotSize size)
-        => Enum.IsDefined(size) ? size : DefaultNewConfigSize;
+        => Enum.IsDefined(size) ? size : DefaultSize;
 
     /// <summary>根据目标分辨率获取宽高；None 或无有效目标时返回 null。</summary>
     public static (int Width, int Height)? GetTargetSize(NotificationScreenshotSize size)

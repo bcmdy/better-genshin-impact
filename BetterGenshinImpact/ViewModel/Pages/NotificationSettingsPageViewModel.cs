@@ -75,17 +75,10 @@ public partial class NotificationSettingsPageViewModel : ObservableObject, IView
         nameof(DiscordWebhookNotifier.ImageEncoderEnum.WebP)
     ];
 
-    /// <summary>JPEG 质量滑块是否可用（PNG 模式禁用）。</summary>
-    public bool IsScreenshotQualityEnabled =>
-        Config.NotificationConfig.IncludeScreenShot &&
+    /// <summary>仅 JPEG 模式显示图片质量设置；PNG 模式隐藏该项。</summary>
+    public bool IsScreenshotQualityVisible =>
         NotificationScreenshotEncoder.NormalizeFormat(Config.NotificationConfig.ScreenshotFormat)
         == NotificationScreenshotFormat.Jpeg;
-
-    /// <summary>质量说明文案随图片模式切换。</summary>
-    public string ScreenshotQualityHintText =>
-        Config.NotificationConfig.ScreenshotFormat == NotificationScreenshotFormat.Jpeg
-            ? I18nService.Instance.Translate("仅适用于 JPEG。数值越低，通常体积越小、细节越少；保持图片分辨率。")
-            : I18nService.Instance.Translate("PNG 为无损格式，不使用 JPEG 质量设置");
 
     [ObservableProperty] private string _serverChanStatus = string.Empty;
 
@@ -237,8 +230,7 @@ public partial class NotificationSettingsPageViewModel : ObservableObject, IView
         if (e.PropertyName == nameof(NotificationConfig.IncludeScreenShot) ||
             e.PropertyName == nameof(NotificationConfig.ScreenshotFormat))
         {
-            OnPropertyChanged(nameof(IsScreenshotQualityEnabled));
-            OnPropertyChanged(nameof(ScreenshotQualityHintText));
+            OnPropertyChanged(nameof(IsScreenshotQualityVisible));
             return;
         }
 

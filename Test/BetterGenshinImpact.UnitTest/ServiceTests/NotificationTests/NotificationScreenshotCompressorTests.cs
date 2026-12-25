@@ -7,10 +7,10 @@ namespace BetterGenshinImpact.UnitTest.ServiceTests.NotificationTests;
 public class NotificationScreenshotCompressorTests
 {
     [Fact]
-    public void DefaultSize_Is1280x720()
+    public void DefaultSize_KeepsOriginalResolution()
     {
-        Assert.Equal(NotificationScreenshotSize.Width1280, NotificationScreenshotCompressor.DefaultSize);
-        Assert.Equal((1280, 720), NotificationScreenshotCompressor.GetTargetSize(NotificationScreenshotCompressor.DefaultSize));
+        Assert.Equal(NotificationScreenshotSize.None, NotificationScreenshotCompressor.DefaultSize);
+        Assert.Null(NotificationScreenshotCompressor.GetTargetSize(NotificationScreenshotCompressor.DefaultSize));
     }
 
     [Theory]
@@ -69,7 +69,7 @@ public class NotificationScreenshotCompressorTests
     [Fact]
     public void NormalizeSize_UnknownValueFallsBackToDefault()
     {
-        Assert.Equal(NotificationScreenshotCompressor.DefaultNewConfigSize,
+        Assert.Equal(NotificationScreenshotCompressor.DefaultSize,
             NotificationScreenshotCompressor.NormalizeSize((NotificationScreenshotSize)9999));
     }
 
@@ -100,7 +100,7 @@ public class NotificationScreenshotCompressorTests
     }
 
     [Fact]
-    public void NotificationConfig_DefaultsTo1280()
+    public void NotificationConfig_DefaultsToOriginalResolution()
     {
         var config = new NotificationConfig();
         Assert.Equal(NotificationScreenshotSize.None, config.ScreenshotSize);
