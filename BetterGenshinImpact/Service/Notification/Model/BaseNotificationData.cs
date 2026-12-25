@@ -1,11 +1,13 @@
-﻿using System;
+using System;
 using BetterGenshinImpact.Service.Notification.Model.Enum;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using BetterGenshinImpact.GameTask.Common;
 using BetterGenshinImpact.Service.Notification.Converter;
 using Microsoft.Extensions.Logging;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
+using BetterGenshinImpact.Service.Notification;
 
 namespace BetterGenshinImpact.Service.Notification.Model;
 
@@ -32,8 +34,25 @@ public class BaseNotificationData
     /// <summary>
     /// 事件触发时的截图
     /// </summary>
-    [JsonConverter(typeof(ImageToBase64Converter))]
+    [JsonIgnore]
     public Image<Rgb24>? Screenshot { get; set; }
+
+    /// <summary>
+    /// 本次通知共享的编码结果；由 NotificationService 在发送前准备，不参与对外 JSON。
+    /// </summary>
+    [JsonIgnore]
+    public EncodedNotificationScreenshot? EncodedScreenshot { get; set; }
+
+    /// <summary>
+    /// 兼容仍直接序列化像素图的场景：按本次通知的编码结果输出 base64，保持对外字段结构。
+    /// </summary>
+    [JsonPropertyName("screenshot")]
+    public string? ScreenshotBase64 => EncodedScreenshot?.ToBase64()
+                                       ?? (Screenshot == null
+                                           ? null
+                                           : NotificationScreenshotEncoder.Encode(
+                                               Screenshot,
+                                               NotificationScreenshotEncodingDefaults.Options).ToBase64());
 
     /// <summary>
     /// 事件消息

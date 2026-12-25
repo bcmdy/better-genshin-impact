@@ -108,9 +108,9 @@ public class OneBotNotifier : INotifier
         // 如果有截图，添加图片消息
         if (content.Screenshot != null)
         {
-            using var ms = new MemoryStream();
-            await content.Screenshot.SaveAsPngAsync(ms);
-            var base64Image = Convert.ToBase64String(ms.ToArray());
+            var encoded = content.EncodedScreenshot
+                          ?? throw new NotifierException("通知截图编码失败，无法发送 OneBot 图片");
+            var base64Image = encoded.ToBase64();
 
             messageContent.Add(new
             {

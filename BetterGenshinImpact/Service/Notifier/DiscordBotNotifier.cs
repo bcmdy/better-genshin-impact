@@ -8,14 +8,11 @@ using System.Net.Http.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using BetterGenshinImpact.Service.Notification.Model;
+using BetterGenshinImpact.Service.Notification;
 using BetterGenshinImpact.Service.Notifier.Exception;
 using BetterGenshinImpact.Service.Notifier.Interface;
 using Microsoft.Extensions.Logging;
 using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Formats;
-using SixLabors.ImageSharp.Formats.Jpeg;
-using SixLabors.ImageSharp.Formats.Png;
-using SixLabors.ImageSharp.Formats.Webp;
 using SixLabors.ImageSharp.PixelFormats;
 
 namespace BetterGenshinImpact.Service.Notifier;
@@ -83,7 +80,6 @@ public class DiscordBotNotifier : INotifier
     private readonly string _botToken;
     private readonly List<TargetEntry> _targets;
     private readonly string _imageFormat;
-    private readonly IImageEncoder _imageEncoder;
     private readonly DiscordBotApiClient _apiClient;
 
     /// <summary>
@@ -123,16 +119,9 @@ public class DiscordBotNotifier : INotifier
             .ToList() ?? [];
 
         // 与 DiscordWebhookNotifier 保持一致：截图编码选项来自同一个下拉框，未识别时回落到 JPEG
-        var format = string.IsNullOrWhiteSpace(imageFormat)
-            ? nameof(DiscordWebhookNotifier.ImageEncoderEnum.Jpeg)
-            : imageFormat;
-        _imageFormat = format.ToLower();
-        _imageEncoder = format switch
-        {
-            nameof(DiscordWebhookNotifier.ImageEncoderEnum.Png) => new PngEncoder(),
-            nameof(DiscordWebhookNotifier.ImageEncoderEnum.WebP) => new WebpEncoder(),
-            _ => new JpegEncoder(),
-        };
+        _imageFormat = string.IsNullOrWhiteSpace(imageFormat)
+            ? DiscordImageFormatNames.FollowGlobal
+            : imageFormat.Trim();
 
         _apiClient = new DiscordBotApiClient(httpClient, _botToken);
     }
@@ -152,8 +141,11 @@ public class DiscordBotNotifier : INotifier
             throw new NotifierException("尚未设置 Discord 推送目标");
 
         // 截图只编码一次，多个目标共用，避免重复压缩
-        var fileName = content.Screenshot == null ? null : $"screenshot.{_imageFormat}";
-        var attachment = content.Screenshot == null ? null : await EncodeScreenshotAsync(content.Screenshot);
+        var encoded = content.Screenshot == null
+            ? null
+            : await NotificationScreenshotEncoder.ResolveForChannelAsync(content, _imageFormat);
+        var fileName = encoded?.FileName;
+        var attachment = encoded?.Bytes;
         var payload = BuildPayload(content, fileName);
 
         var successCount = 0;
@@ -166,7 +158,7 @@ public class DiscordBotNotifier : INotifier
                 var channelId = DiscordBotTargetTypes.IsDirectMessage(target.Type)
                     ? await ResolveDirectMessageChannelAsync(target.Id)
                     : target.Id;
-                await PostMessageAsync(channelId, payload, attachment, fileName);
+                await PostMessageAsync(channelId, payload, attachment, fileName, encoded?.MimeType);
                 successCount++;
             }
             catch (System.Exception ex)
@@ -216,7 +208,9 @@ public class DiscordBotNotifier : INotifier
     /// <summary>
     /// 把消息发送到指定频道（频道 ID 或私信频道 ID 都适用）。
     /// </summary>
-    private async Task PostMessageAsync(string channelId, Dictionary<string, object> payload, byte[]? attachment, string? fileName)
+    private async Task PostMessageAsync(
+        string channelId, Dictionary<string, object> payload,
+        byte[]? attachment, string? fileName, string? mimeType)
     {
         HttpContent requestContent;
 
@@ -224,7 +218,7 @@ public class DiscordBotNotifier : INotifier
         {
             var multipart = new MultipartFormDataContent("boundary");
             var imageContent = new ByteArrayContent(attachment);
-            imageContent.Headers.ContentType = MediaTypeHeaderValue.Parse($"image/{_imageFormat}");
+            imageContent.Headers.ContentType = MediaTypeHeaderValue.Parse(mimeType!);
             multipart.Add(imageContent, "files[0]", fileName);
             multipart.Add(JsonContent.Create(payload), "payload_json");
             requestContent = multipart;
@@ -249,16 +243,6 @@ public class DiscordBotNotifier : INotifier
         var body = await response.Content.ReadAsStringAsync();
         var detail = DiscordBotApiClient.ExtractErrorMessage(body) ?? response.ReasonPhrase ?? "未知错误";
         throw new NotifierException($"Discord 推送失败 ({(int)response.StatusCode})：{detail}");
-    }
-
-    /// <summary>
-    /// 按配置的编码器把截图编码为字节数组。
-    /// </summary>
-    private async Task<byte[]> EncodeScreenshotAsync(Image<Rgb24> screenshot)
-    {
-        using var ms = new MemoryStream();
-        await screenshot.SaveAsync(ms, _imageEncoder);
-        return ms.ToArray();
     }
 
     /// <summary>

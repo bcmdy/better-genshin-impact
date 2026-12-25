@@ -3,6 +3,7 @@ using System.Net.Http;
 using System.Text;
 using System.Text.Json;
 using BetterGenshinImpact.Service.Notification.Model;
+using BetterGenshinImpact.Service.Notification;
 using BetterGenshinImpact.Service.Notifier;
 using BetterGenshinImpact.Service.Notifier.Exception;
 using SixLabors.ImageSharp;
@@ -16,59 +17,83 @@ namespace BetterGenshinImpact.UnitTest.ServiceTests.NotificationTests;
 public class TelegramNotifierTests
 {
     /// <summary>
-    /// 高分辨率、高熵截图的 PNG 超限后，应上传符合 sendPhoto 大小限制的图片。
+    /// 高分辨率、高熵 JPEG 超过 Telegram 限制时，直接报告超限失败，不缩小尺寸或换格式。
     /// </summary>
     [Theory]
     [InlineData(3840, 2160)]
     [InlineData(6000, 4000)]
-    public async Task SendAsync_OversizedScreenshot_UploadsPhotoWithinLimit(int width, int height)
+    public async Task SendAsync_OversizedScreenshot_ReportsLimitWithoutResizing(int width, int height)
     {
         using var screenshot = CreateNoiseImage(width, height);
-        using var originalPng = new MemoryStream();
-        await screenshot.SaveAsPngAsync(originalPng);
-        Assert.True(originalPng.Length > 10 * 1024 * 1024);
-        var originalPixel = screenshot[0, 0];
         using var handler = new RecordingHandler();
         using var client = new HttpClient(handler);
         using var notifier = new TelegramNotifier(client, "test-token", "test-chat");
+        var content = new BaseNotificationData { Message = "截图通知", Screenshot = screenshot };
+        await NotificationService.PrepareScreenshotForTestingAsync(
+            content,
+            new NotificationScreenshotEncodingOptions(NotificationScreenshotFormat.Jpeg, 100));
+        Assert.True(content.EncodedScreenshot!.Bytes.Length > 10 * 1024 * 1024);
 
-        await notifier.SendAsync(new BaseNotificationData { Message = "截图通知", Screenshot = screenshot });
-
-        var request = Assert.Single(handler.Requests);
-        Assert.Equal("/bottest-token/sendPhoto", request.Path);
-        Assert.Equal("test-chat", request.ChatId);
-        Assert.Equal("截图通知", request.Caption);
-        Assert.InRange(request.Photo!.Length, 1, 10 * 1024 * 1024);
-        Assert.Equal("JPEG", Image.DetectFormat(request.Photo).Name);
-        Assert.Equal("image.jpg", request.FileName);
-        using var uploaded = Image.Load<Rgb24>(request.Photo);
-        Assert.True(uploaded.Width <= width && uploaded.Height <= height);
+        var ex = await Assert.ThrowsAsync<NotifierException>(() => notifier.SendAsync(content));
+        Assert.Contains("10 MiB", ex.Message);
+        Assert.Contains("降低 JPEG 质量", ex.Message);
+        Assert.Empty(handler.Requests);
         Assert.Equal(width, screenshot.Width);
         Assert.Equal(height, screenshot.Height);
-        Assert.Equal(originalPixel, screenshot[0, 0]);
     }
 
     /// <summary>
-    /// 未超限的截图继续使用无损 PNG，并保留原始像素和短文本 caption。
+    /// 选用 PNG 时使用共享 PNG 字节，保持原图宽高与像素。
     /// </summary>
     [Fact]
-    public async Task SendAsync_SmallScreenshot_PreservesPngAndCaption()
+    public async Task SendAsync_PngEncoding_UploadsSharedPngBytes()
     {
         using var screenshot = new Image<Rgb24>(64, 32, new Rgb24(12, 34, 56));
         using var handler = new RecordingHandler();
         using var client = new HttpClient(handler);
         using var notifier = new TelegramNotifier(client, "test-token", "test-chat");
+        var content = new BaseNotificationData { Message = "test", Screenshot = screenshot };
+        await NotificationService.PrepareScreenshotForTestingAsync(
+            content,
+            new NotificationScreenshotEncodingOptions(NotificationScreenshotFormat.Png, 1));
 
-        await notifier.SendAsync(new BaseNotificationData { Message = "test", Screenshot = screenshot });
+        await notifier.SendAsync(content);
 
         var request = Assert.Single(handler.Requests);
         Assert.Equal("PNG", Image.DetectFormat(request.Photo!).Name);
-        Assert.Equal("image.png", request.FileName);
-        Assert.Equal("test", request.Caption);
+        Assert.Equal(content.EncodedScreenshot!.Bytes, request.Photo);
+        Assert.Equal("screenshot.png", request.FileName);
         using var uploaded = Image.Load<Rgb24>(request.Photo!);
         Assert.Equal(64, uploaded.Width);
         Assert.Equal(32, uploaded.Height);
         Assert.Equal(screenshot[0, 0], uploaded[0, 0]);
+    }
+
+    /// <summary>
+    /// 未超限的 JPEG 使用共享字节与质量设置，并保留原始宽高和短文本 caption。
+    /// </summary>
+    [Fact]
+    public async Task SendAsync_SmallScreenshot_PreservesEncodedJpegAndCaption()
+    {
+        using var screenshot = new Image<Rgb24>(64, 32, new Rgb24(12, 34, 56));
+        using var handler = new RecordingHandler();
+        using var client = new HttpClient(handler);
+        using var notifier = new TelegramNotifier(client, "test-token", "test-chat");
+        var content = new BaseNotificationData { Message = "test", Screenshot = screenshot };
+        await NotificationService.PrepareScreenshotForTestingAsync(
+            content,
+            new NotificationScreenshotEncodingOptions(NotificationScreenshotFormat.Jpeg, 50));
+
+        await notifier.SendAsync(content);
+
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal("JPEG", Image.DetectFormat(request.Photo!).Name);
+        Assert.Equal(content.EncodedScreenshot!.Bytes, request.Photo);
+        Assert.Equal("screenshot.jpg", request.FileName);
+        Assert.Equal("test", request.Caption);
+        using var uploaded = Image.Load<Rgb24>(request.Photo!);
+        Assert.Equal(64, uploaded.Width);
+        Assert.Equal(32, uploaded.Height);
     }
 
     /// <summary>
@@ -83,7 +108,9 @@ public class TelegramNotifierTests
         using var client = new HttpClient(handler);
         using var notifier = new TelegramNotifier(client, "test-token", "test-chat");
 
-        await notifier.SendAsync(new BaseNotificationData { Message = message, Screenshot = screenshot });
+        var content = new BaseNotificationData { Message = message, Screenshot = screenshot };
+        await NotificationService.PrepareScreenshotForTestingAsync(content);
+        await notifier.SendAsync(content);
 
         Assert.Equal(2, handler.Requests.Count);
         Assert.Equal("/bottest-token/sendPhoto", handler.Requests[0].Path);
@@ -121,8 +148,9 @@ public class TelegramNotifierTests
         using var client = new HttpClient(handler);
         using var notifier = new TelegramNotifier(client, "test-token", "test-chat");
 
-        await Assert.ThrowsAsync<NotifierException>(() => notifier.SendAsync(
-            new BaseNotificationData { Message = "test", Screenshot = screenshot }));
+        var content = new BaseNotificationData { Message = "test", Screenshot = screenshot };
+        await NotificationService.PrepareScreenshotForTestingAsync(content);
+        await Assert.ThrowsAsync<NotifierException>(() => notifier.SendAsync(content));
 
         Assert.Single(handler.Requests);
     }

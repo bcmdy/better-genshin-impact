@@ -3535,6 +3535,7 @@ public partial class PathExecutor
             if (text.Contains("探索派遣奖励"))
             {
                 changeBigMap = true;
+                var dispatchSucceeded = false;
                 Logger.LogInformation("开始自动领取派遣任务！");
                 try
                 {
@@ -3542,16 +3543,19 @@ public partial class PathExecutor
                     await RunnerContext.Instance.StopAutoPickRunTask(
                         async () => await new GoToAdventurersGuildTask().Start(adventurersGuildCountry, ct, null, true),
                         5);
+                    dispatchSucceeded = true;
                     Logger.LogInformation("自动领取派遣结束，回归原任务！");
                 }
                 catch (Exception e)
                 {
-                    Logger.LogInformation("未知原因，发生异常，尝试继续执行任务！");
+                    Logger.LogWarning(e, "自动领取派遣失败，尝试继续执行任务！");
+                    await new ReturnMainUiTask().Start(ct);
                 }
                 finally
                 {
                     RunnerContext.Instance.isAutoFetchDispatch = false;
-                    _lastGetExpeditionRewardsTime = DateTime.UtcNow; // 无论成功与否都更新时间
+                    // 仅成功时进入冷却，失败后仍允许再次触发自动派遣
+                    if (dispatchSucceeded) _lastGetExpeditionRewardsTime = DateTime.UtcNow;
                 }
             }
         }
@@ -5325,6 +5329,16 @@ public partial class PathExecutor
 
             if (pickup is { IsDisposed: false } && pickup.ReachedToken.IsCancellationRequested)
                 return plannedPickupResume;
+
+            // 检查是否为最后一个节点
+            bool isLastNode = nextWaypoint == null;
+            // 检查下一个节点是否是传送点
+            bool isNextTeleport = nextWaypoint?.Type == WaypointType.Teleport.Code;
+            if ((isLastNode || isNextTeleport) && PartyConfig.PreTeleportDelayMs > 0)
+            {
+                Logger.LogInformation("已设置传送前延迟: {Delay} ms", PartyConfig.PreTeleportDelayMs);
+                await Delay(PartyConfig.PreTeleportDelayMs, ct);
+            }
 
             if (PartyConfig.QuicklySkip && (_lastWaypoint?.Action == ActionEnum.Fight.Code || waypoint.Action == ActionEnum.Fight.Code || nextWaypoint?.Action == ActionEnum.Fight.Code))
             {
