@@ -343,10 +343,10 @@ index 1cc610b6e..698773df0 100644
  # AI temporary design docs
  Docs/tmp/*
 diff --git a/BetterGenshinImpact/Core/Config/AllConfig.cs b/BetterGenshinImpact/Core/Config/AllConfig.cs
-index f5893606e..1d8d4f75b 100644
+index f5893606e..5c1bb961a 100644
 --- a/BetterGenshinImpact/Core/Config/AllConfig.cs
 +++ b/BetterGenshinImpact/Core/Config/AllConfig.cs
-@@ -390,6 +390,13 @@ public partial class AllConfig : ObservableObject
+@@ -390,8 +390,21 @@ public partial class AllConfig : ObservableObject
  
      public void OnNotificationPropertyChanged(object? sender, PropertyChangedEventArgs args)
      {
@@ -357,9 +357,18 @@ index f5893606e..1d8d4f75b 100644
 +            return;
 +        }
 +
++        // 图片模式与 JPEG 质量同样在每次发送时读取快照，不重建通知器。
++        if (args.PropertyName == nameof(NotificationConfig.ScreenshotFormat) ||
++            args.PropertyName == nameof(NotificationConfig.ScreenshotJpegQuality))
++        {
++            return;
++        }
++
          NotificationService.Instance().RefreshNotifiers();
      }
  }
+ 
+-
 diff --git a/BetterGenshinImpact/Core/Config/CommonConfig.cs b/BetterGenshinImpact/Core/Config/CommonConfig.cs
 index 2caa78aec..22e8508be 100644
 --- a/BetterGenshinImpact/Core/Config/CommonConfig.cs
@@ -416,10 +425,10 @@ index e7cba0a08..a02f00b89 100644
      private static readonly object UserRootGate = new();
      private static string _startUpPath = AppContext.BaseDirectory;
 diff --git a/BetterGenshinImpact/Core/Config/PathingPartyConfig.cs b/BetterGenshinImpact/Core/Config/PathingPartyConfig.cs
-index 83b31dd20..98c33700d 100644
+index bb8eae9da..762b884f3 100644
 --- a/BetterGenshinImpact/Core/Config/PathingPartyConfig.cs
 +++ b/BetterGenshinImpact/Core/Config/PathingPartyConfig.cs
-@@ -498,6 +498,9 @@ public partial class PathingPartyConfig : ObservableObject, IJsonOnDeserialized
+@@ -536,6 +536,9 @@ public partial class PathingPartyConfig : ObservableObject, IJsonOnDeserialized
      [ObservableProperty]
      private bool _enablePickupTargetCount = false;
      
@@ -497,10 +506,10 @@ index 1ce9bd3a1..4c4aef7eb 100644
          RegisteredModels.Add(model);
          return model;
 diff --git a/BetterGenshinImpact/GameTask/AutoPathing/PathExecutor.cs b/BetterGenshinImpact/GameTask/AutoPathing/PathExecutor.cs
-index 0f13c7165..0fc516c6a 100644
+index f32c9798b..a591f33fc 100644
 --- a/BetterGenshinImpact/GameTask/AutoPathing/PathExecutor.cs
 +++ b/BetterGenshinImpact/GameTask/AutoPathing/PathExecutor.cs
-@@ -3487,6 +3487,7 @@ public partial class PathExecutor
+@@ -3535,6 +3535,7 @@ public partial class PathExecutor
              if (text.Contains("探索派遣奖励"))
              {
                  changeBigMap = true;
@@ -508,7 +517,7 @@ index 0f13c7165..0fc516c6a 100644
                  Logger.LogInformation("开始自动领取派遣任务！");
                  try
                  {
-@@ -3494,16 +3495,19 @@ public partial class PathExecutor
+@@ -3542,16 +3543,19 @@ public partial class PathExecutor
                      await RunnerContext.Instance.StopAutoPickRunTask(
                          async () => await new GoToAdventurersGuildTask().Start(adventurersGuildCountry, ct, null, true),
                          5);
@@ -530,7 +539,7 @@ index 0f13c7165..0fc516c6a 100644
                  }
              }
          }
-@@ -5210,6 +5214,16 @@ public partial class PathExecutor
+@@ -5326,6 +5330,16 @@ public partial class PathExecutor
              if (pickup is { IsDisposed: false } && pickup.ReachedToken.IsCancellationRequested)
                  return plannedPickupResume;
  
@@ -915,11 +924,58 @@ index 7b9c8a125..46436422e 100644
                      try { await softRecover!(ct, VerifyNoUpdateBeforeInput); }
                      catch (StartupRecoveryDeferredException) { }
                      catch (GameResourceUpdateTimeoutException) { throw; }
+diff --git a/BetterGenshinImpact/Service/Notification/Model/BaseNotificationData.cs b/BetterGenshinImpact/Service/Notification/Model/BaseNotificationData.cs
+index fffe7b732..826e87141 100644
+--- a/BetterGenshinImpact/Service/Notification/Model/BaseNotificationData.cs
++++ b/BetterGenshinImpact/Service/Notification/Model/BaseNotificationData.cs
+@@ -1,11 +1,13 @@
+-﻿using System;
++using System;
+ using BetterGenshinImpact.Service.Notification.Model.Enum;
++using System.Text.Json;
+ using System.Text.Json.Serialization;
+ using BetterGenshinImpact.GameTask.Common;
+ using BetterGenshinImpact.Service.Notification.Converter;
+ using Microsoft.Extensions.Logging;
+ using SixLabors.ImageSharp;
+ using SixLabors.ImageSharp.PixelFormats;
++using BetterGenshinImpact.Service.Notification;
+ 
+ namespace BetterGenshinImpact.Service.Notification.Model;
+ 
+@@ -32,9 +34,26 @@ public class BaseNotificationData
+     /// <summary>
+     /// 事件触发时的截图
+     /// </summary>
+-    [JsonConverter(typeof(ImageToBase64Converter))]
++    [JsonIgnore]
+     public Image<Rgb24>? Screenshot { get; set; }
+ 
++    /// <summary>
++    /// 本次通知共享的编码结果；由 NotificationService 在发送前准备，不参与对外 JSON。
++    /// </summary>
++    [JsonIgnore]
++    public EncodedNotificationScreenshot? EncodedScreenshot { get; set; }
++
++    /// <summary>
++    /// 兼容仍直接序列化像素图的场景：按本次通知的编码结果输出 base64，保持对外字段结构。
++    /// </summary>
++    [JsonPropertyName("screenshot")]
++    public string? ScreenshotBase64 => EncodedScreenshot?.ToBase64()
++                                       ?? (Screenshot == null
++                                           ? null
++                                           : NotificationScreenshotEncoder.Encode(
++                                               Screenshot,
++                                               NotificationScreenshotEncodingDefaults.Options).ToBase64());
++
+     /// <summary>
+     /// 事件消息
+     /// </summary>
 diff --git a/BetterGenshinImpact/Service/Notification/NotificationConfig.cs b/BetterGenshinImpact/Service/Notification/NotificationConfig.cs
-index ae10f21bd..92b1746ae 100644
+index ae10f21bd..755aa0888 100644
 --- a/BetterGenshinImpact/Service/Notification/NotificationConfig.cs
 +++ b/BetterGenshinImpact/Service/Notification/NotificationConfig.cs
-@@ -127,6 +127,20 @@ public partial class NotificationConfig : ObservableObject
+@@ -127,6 +127,48 @@ public partial class NotificationConfig : ObservableObject
      /// </summary>
      [ObservableProperty] private bool _includeScreenShot = true;
  
@@ -937,15 +993,64 @@ index ae10f21bd..92b1746ae 100644
 +        }
 +    }
 +
++    /// <summary>
++    ///     通知截图图片模式：JPEG 可通过质量压缩体积；PNG 无损。
++    /// </summary>
++    [ObservableProperty] private NotificationScreenshotFormat _screenshotFormat = NotificationScreenshotFormat.Jpeg;
++
++    partial void OnScreenshotFormatChanged(NotificationScreenshotFormat value)
++    {
++        var normalized = NotificationScreenshotEncoder.NormalizeFormat(value);
++        if (normalized != value)
++        {
++            ScreenshotFormat = normalized;
++        }
++    }
++
++    /// <summary>
++    ///     通知截图 JPEG 质量（1–100），仅适用于 JPEG。
++    /// </summary>
++    [ObservableProperty] private int _screenshotJpegQuality = NotificationScreenshotEncoder.DefaultJpegQuality;
++
++    partial void OnScreenshotJpegQualityChanged(int value)
++    {
++        var normalized = NotificationScreenshotEncoder.NormalizeJpegQuality(value);
++        if (normalized != value)
++        {
++            ScreenshotJpegQuality = normalized;
++        }
++    }
++
  
      [ObservableProperty] private string _notificationEventSubscribe = string.Empty;
  
+@@ -303,9 +345,11 @@ public partial class NotificationConfig : ObservableObject
+     [ObservableProperty] private string _discordWebhookAvatarUrl =
+         "https://img.alicdn.com/imgextra/i2/2042484851/O1CN01LQfLIG1lhoEZwz1Gt_!!2042484851.png";
+ 
+-    ///     Discord Webhook 图像编码
++    /// <summary>
++    ///     Discord 独立图像编码；空值或“跟随通知截图图片模式”表示使用全局格式。
++    /// </summary>
+     /// </summary>
+-    [ObservableProperty] private string _discordWebhookImageEncoder = "Jpeg";
++    [ObservableProperty] private string _discordWebhookImageEncoder = DiscordImageFormatNames.FollowGlobal;
+     
+     /// <summary>
+     ///     ServerChan通知是否启用
+@@ -398,4 +442,4 @@ public partial class NotificationConfig : ObservableObject
+     ///     微信 Clawbot API 基础地址（登录响应 baseurl；为空时使用默认 https://ilinkai.weixin.qq.com）
+     /// </summary>
+     [ObservableProperty] private string _wechatClawbotBaseUrl = string.Empty;
+-}
+\ No newline at end of file
++}
 diff --git a/BetterGenshinImpact/Service/Notification/NotificationScreenshotCompressor.cs b/BetterGenshinImpact/Service/Notification/NotificationScreenshotCompressor.cs
 new file mode 100644
-index 000000000..df656caa2
+index 000000000..a49c6c584
 --- /dev/null
 +++ b/BetterGenshinImpact/Service/Notification/NotificationScreenshotCompressor.cs
-@@ -0,0 +1,103 @@
+@@ -0,0 +1,104 @@
 +using System;
 +using SixLabors.ImageSharp;
 +using SixLabors.ImageSharp.PixelFormats;
@@ -975,9 +1080,10 @@ index 000000000..df656caa2
 +{
 +    public const int TargetAspectWidth = 16;
 +    public const int TargetAspectHeight = 9;
-+    public const NotificationScreenshotSize DefaultSize = NotificationScreenshotSize.Width1280;
++    /// <summary>默认档位：保持原始分辨率，仅按图片模式与质量编码。</summary>
++    public const NotificationScreenshotSize DefaultSize = NotificationScreenshotSize.None;
 +
-+    /// <summary>将配置值归一化到已定义的压缩目标；未知值回落到默认 1280×720。</summary>
++    /// <summary>将配置值归一化到已定义的压缩目标；未知值回落到默认（保持原尺寸）。</summary>
 +    public static NotificationScreenshotSize NormalizeSize(NotificationScreenshotSize size)
 +        => Enum.IsDefined(size) ? size : DefaultSize;
 +
@@ -1049,58 +1155,928 @@ index 000000000..df656caa2
 +        return true;
 +    }
 +}
+diff --git a/BetterGenshinImpact/Service/Notification/NotificationScreenshotEncoder.cs b/BetterGenshinImpact/Service/Notification/NotificationScreenshotEncoder.cs
+new file mode 100644
+index 000000000..326f05a17
+--- /dev/null
++++ b/BetterGenshinImpact/Service/Notification/NotificationScreenshotEncoder.cs
+@@ -0,0 +1,206 @@
++using System;
++using System.IO;
++using System.Threading;
++using System.Threading.Tasks;
++using BetterGenshinImpact.Service.Notification.Model;
++using SixLabors.ImageSharp;
++using SixLabors.ImageSharp.Formats.Jpeg;
++using SixLabors.ImageSharp.Formats.Png;
++using SixLabors.ImageSharp.Formats.Webp;
++using SixLabors.ImageSharp.PixelFormats;
++
++namespace BetterGenshinImpact.Service.Notification;
++
++/// <summary>
++/// 通知截图图片模式。只决定编码格式，不改变图片尺寸。
++/// </summary>
++public enum NotificationScreenshotFormat
++{
++    Jpeg = 0,
++    Png = 1,
++}
++
++/// <summary>
++/// 单次通知一致的截图编码配置快照。
++/// </summary>
++public sealed record NotificationScreenshotEncodingOptions(
++    NotificationScreenshotFormat Format,
++    int JpegQuality);
++
++public static class NotificationScreenshotEncodingDefaults
++{
++    /// <summary>未提供配置快照时的兜底选项：JPEG、质量 70。</summary>
++    public static NotificationScreenshotEncodingOptions Options { get; } =
++        new(NotificationScreenshotFormat.Jpeg, NotificationScreenshotEncoder.DefaultJpegQuality);
++}
++
++
++/// <summary>
++/// 单次通知编码后的截图结果，供所有参与图片发送的通知渠道共享。
++/// 字节只读；各渠道自行创建独立的流或请求内容，不共享可变流位置。
++/// </summary>
++public sealed class EncodedNotificationScreenshot
++{
++    public EncodedNotificationScreenshot(
++        byte[] bytes,
++        NotificationScreenshotFormat format,
++        string extension,
++        string mimeType)
++    {
++        Bytes = bytes;
++        Format = format;
++        Extension = extension;
++        MimeType = mimeType;
++    }
++
++    public byte[] Bytes { get; }
++
++    public NotificationScreenshotFormat Format { get; }
++
++    /// <summary>不含点的文件扩展名，如 jpg / png / webp。</summary>
++    public string Extension { get; }
++
++    public string MimeType { get; }
++
++    public string FileName => $"screenshot.{Extension}";
++
++    public string ToBase64() => Convert.ToBase64String(Bytes);
++}
++
++/// <summary>
++/// 通知截图编码辅助：按图片模式与 JPEG 质量把像素图编码为最终字节。
++/// 不调用 Resize / Crop / Pad 等改变尺寸的方法。
++/// </summary>
++public static class NotificationScreenshotEncoder
++{
++    public const int DefaultJpegQuality = 70;
++    public const int MinJpegQuality = 1;
++    public const int MaxJpegQuality = 100;
++
++    /// <summary>未知枚举值回落到 JPEG，避免损坏配置阻断通知。</summary>
++    public static NotificationScreenshotFormat NormalizeFormat(NotificationScreenshotFormat format)
++        => format == NotificationScreenshotFormat.Png ? NotificationScreenshotFormat.Png : NotificationScreenshotFormat.Jpeg;
++
++    /// <summary>越界整数限制到 1–100。</summary>
++    public static int NormalizeJpegQuality(int quality)
++        => Math.Clamp(quality, MinJpegQuality, MaxJpegQuality);
++
++    /// <summary>从通知配置读取本次发送的配置快照。</summary>
++    public static NotificationScreenshotEncodingOptions CreateOptions(NotificationConfig? config)
++    {
++        if (config == null)
++        {
++            return new NotificationScreenshotEncodingOptions(NotificationScreenshotFormat.Jpeg, DefaultJpegQuality);
++        }
++
++        return new NotificationScreenshotEncodingOptions(
++            NormalizeFormat(config.ScreenshotFormat),
++            NormalizeJpegQuality(config.ScreenshotJpegQuality));
++    }
++
++    /// <summary>
++    /// 编码为本次通知的最终图片字节。PNG 为无损编码，不使用 JPEG 质量值。
++    /// </summary>
++    public static EncodedNotificationScreenshot Encode(
++        Image<Rgb24> image,
++        NotificationScreenshotEncodingOptions options)
++    {
++        ArgumentNullException.ThrowIfNull(image);
++        ArgumentNullException.ThrowIfNull(options);
++
++        using var ms = new MemoryStream();
++        if (NormalizeFormat(options.Format) == NotificationScreenshotFormat.Png)
++        {
++            image.Save(ms, new PngEncoder());
++            return new EncodedNotificationScreenshot(ms.ToArray(), NotificationScreenshotFormat.Png, "png", "image/png");
++        }
++
++        image.Save(ms, new JpegEncoder
++        {
++            Quality = NormalizeJpegQuality(options.JpegQuality),
++            ColorType = JpegEncodingColor.YCbCrRatio420
++        });
++        return new EncodedNotificationScreenshot(ms.ToArray(), NotificationScreenshotFormat.Jpeg, "jpg", "image/jpeg");
++    }
++
++    /// <summary>按指定扩展名与 MIME 包装已编码的字节（用于 Discord 显式格式）。</summary>
++    public static EncodedNotificationScreenshot Wrap(
++        byte[] bytes,
++        string extension,
++        string mimeType,
++        NotificationScreenshotFormat format)
++    {
++        return new EncodedNotificationScreenshot(bytes, NormalizeFormat(format), extension, mimeType);
++    }
++
++    /// <summary>
++    /// 按渠道独立指定的图片格式重新编码（用于 Discord 显式选择 PNG/JPEG/WebP）。
++    /// 全局格式或“跟随”时直接复用本次通知已编码的结果。
++    /// </summary>
++    public static async Task<EncodedNotificationScreenshot?> ResolveForChannelAsync(
++        BaseNotificationData notificationData,
++        string? channelImageFormat,
++        NotificationScreenshotEncodingOptions? encodingOptions = null,
++        CancellationToken cancellationToken = default)
++    {
++        var screenshot = notificationData.Screenshot;
++        if (screenshot == null)
++        {
++            return null;
++        }
++
++        var format = channelImageFormat?.Trim();
++        if (string.IsNullOrEmpty(format) ||
++            string.Equals(format, DiscordImageFormatNames.FollowGlobal, StringComparison.OrdinalIgnoreCase))
++        {
++            return notificationData.EncodedScreenshot
++                   ?? Encode(screenshot, encodingOptions ?? NotificationScreenshotEncodingDefaults.Options);
++        }
++
++        if (string.Equals(format, DiscordImageFormatNames.Png, StringComparison.OrdinalIgnoreCase))
++        {
++            var cached = notificationData.EncodedScreenshot;
++            if (cached?.Format == NotificationScreenshotFormat.Png)
++            {
++                return cached;
++            }
++
++            using var ms = new MemoryStream();
++            await screenshot.SaveAsync(ms, new PngEncoder(), cancellationToken);
++            return Wrap(ms.ToArray(), "png", "image/png", NotificationScreenshotFormat.Png);
++        }
++
++        if (string.Equals(format, DiscordImageFormatNames.WebP, StringComparison.OrdinalIgnoreCase))
++        {
++            var cached = notificationData.EncodedScreenshot;
++            if (cached?.Extension == "webp")
++            {
++                return cached;
++            }
++
++            using var ms = new MemoryStream();
++            await screenshot.SaveAsync(ms, new WebpEncoder(), cancellationToken);
++            return Wrap(ms.ToArray(), "webp", "image/webp", NotificationScreenshotFormat.Jpeg);
++        }
++
++        // 显式 JPEG 使用统一质量，确保与全局 JPEG 质量设置一致
++        var jpegCached = notificationData.EncodedScreenshot;
++        if (jpegCached?.Format == NotificationScreenshotFormat.Jpeg)
++        {
++            return jpegCached;
++        }
++
++        return Encode(screenshot, encodingOptions ?? NotificationScreenshotEncodingDefaults.Options);
++    }
++}
++
++/// <summary>
++/// Discord 渠道独立图片格式选项名称。
++/// </summary>
++public static class DiscordImageFormatNames
++{
++    public const string FollowGlobal = "跟随通知截图图片模式";
++    public const string Png = "Png";
++    public const string Jpeg = "Jpeg";
++    public const string WebP = "WebP";
++}
 diff --git a/BetterGenshinImpact/Service/Notification/NotificationService.cs b/BetterGenshinImpact/Service/Notification/NotificationService.cs
-index b62c6a00a..1f7f587e3 100644
+index b62c6a00a..e2754b67a 100644
 --- a/BetterGenshinImpact/Service/Notification/NotificationService.cs
 +++ b/BetterGenshinImpact/Service/Notification/NotificationService.cs
-@@ -495,6 +495,7 @@ public class NotificationService : IHostedService, IDisposable
+@@ -1,4 +1,4 @@
+-﻿using System;
++using System;
+ using System.Net.Http;
+ using System.Text.Json;
+ using System.Threading;
+@@ -72,6 +72,30 @@ public class NotificationService : IHostedService, IDisposable
+         return Task.CompletedTask;
+     }
+ 
++    /// <summary>
++    /// <summary>
++    ///     供测试或无宿主环境准备单次通知的截图编码结果。
++    /// </summary>
++    /// </summary>
++    public static Task PrepareScreenshotForTestingAsync(
++        BaseNotificationData notificationData,
++        NotificationScreenshotEncodingOptions? encodingOptions = null,
++        NotificationScreenshotSize size = NotificationScreenshotSize.None)
++    {
++        ArgumentNullException.ThrowIfNull(notificationData);
++        var screenshot = notificationData.Screenshot;
++        if (screenshot == null)
++        {
++            return Task.CompletedTask;
++        }
++
++        NotificationScreenshotCompressor.TryScale(screenshot, size);
++        notificationData.EncodedScreenshot = NotificationScreenshotEncoder.Encode(
++            screenshot,
++            encodingOptions ?? NotificationScreenshotEncodingDefaults.Options);
++        return Task.CompletedTask;
++    }
++
+     /// <summary>
+     ///     服务停止时取消WebSocket连接
+     /// </summary>
+@@ -495,6 +519,7 @@ public class NotificationService : IHostedService, IDisposable
          var testData = CreateTestNotificationData();
          try
          {
-+            CompressScreenshotIfNeeded(testData);
++            await PrepareScreenshotAsync(testData);
              // 测试发送走管理器入口，纳入在途租约计数，避免发送期间释放通知器资源
              var error = await _notifierManager.SendTestAsync<T>(testData);
              return error == null ? NotificationTestResult.Success() : NotificationTestResult.Error(error);
-@@ -560,6 +561,7 @@ public class NotificationService : IHostedService, IDisposable
+@@ -509,6 +534,7 @@ public class NotificationService : IHostedService, IDisposable
+         }
+         finally
+         {
++            testData.EncodedScreenshot = null;
+             testData.Screenshot?.Dispose();
+             testData.Screenshot = null;
+         }
+@@ -560,6 +586,7 @@ public class NotificationService : IHostedService, IDisposable
          try
          {
              AddScreenshotIfNeeded(notificationData);
-+            CompressScreenshotIfNeeded(notificationData);
++            await PrepareScreenshotAsync(notificationData);
              await _notifierManager.SendNotificationToAllAsync(notificationData);
          }
          catch (Exception ex)
-@@ -609,6 +611,31 @@ public class NotificationService : IHostedService, IDisposable
+@@ -569,6 +596,7 @@ public class NotificationService : IHostedService, IDisposable
+         finally
+         {
+             // 无论截图由调用方传入还是此处补充，发送完成后统一释放并清空引用
++            notificationData.EncodedScreenshot = null;
+             notificationData.Screenshot?.Dispose();
+             notificationData.Screenshot = null;
+         }
+@@ -609,6 +637,36 @@ public class NotificationService : IHostedService, IDisposable
          }
      }
  
 +    /// <summary>
-+    ///     按配置的 16:9 分辨率缩小通知截图，让所有通知渠道发送的图片体积同步减小。
-+    ///     所有通知器共享同一张处理后的截图，避免各自重复缩放。
++    ///     在单次通知开始时读取配置快照，先按独立分辨率选项缩放，再按图片模式与 JPEG 质量编码一次。
++    ///     发送过程中调整设置只影响下一次通知，不使同一通知的不同渠道采用不同配置。
 +    /// </summary>
-+    private void CompressScreenshotIfNeeded(BaseNotificationData notificationData)
++    private async Task PrepareScreenshotAsync(BaseNotificationData notificationData)
 +    {
++        notificationData.EncodedScreenshot = null;
 +        var screenshot = notificationData.Screenshot;
 +        if (screenshot == null)
 +        {
 +            return;
 +        }
 +
++        // 发送开始时读取一次配置快照
 +        var size = _notificationConfig?.ScreenshotSize
 +                   ?? NotificationScreenshotCompressor.DefaultSize;
++        var encodingOptions = NotificationScreenshotEncoder.CreateOptions(_notificationConfig);
 +        try
 +        {
 +            NotificationScreenshotCompressor.TryScale(screenshot, size);
++            notificationData.EncodedScreenshot = await Task.Run(
++                () => NotificationScreenshotEncoder.Encode(screenshot, encodingOptions));
 +        }
 +        catch (Exception ex)
 +        {
-+            // 缩放失败时保留原图继续发送，不因压缩影响通知送达
-+            TaskControl.Logger.LogDebug(ex, "缩放通知截图失败");
++            // 编码失败时保留原图继续发送文本，不因图片处理影响通知送达
++            TaskControl.Logger.LogDebug(ex, "准备通知截图失败");
 +        }
 +    }
 +
      /// <summary>
      ///     向所有通知器发送通知（非阻塞方法）
      /// </summary>
+diff --git a/BetterGenshinImpact/Service/Notifier/DiscordBotNotifier.cs b/BetterGenshinImpact/Service/Notifier/DiscordBotNotifier.cs
+index 838d562d3..220ae8de6 100644
+--- a/BetterGenshinImpact/Service/Notifier/DiscordBotNotifier.cs
++++ b/BetterGenshinImpact/Service/Notifier/DiscordBotNotifier.cs
+@@ -8,14 +8,11 @@ using System.Net.Http.Json;
+ using System.Threading;
+ using System.Threading.Tasks;
+ using BetterGenshinImpact.Service.Notification.Model;
++using BetterGenshinImpact.Service.Notification;
+ using BetterGenshinImpact.Service.Notifier.Exception;
+ using BetterGenshinImpact.Service.Notifier.Interface;
+ using Microsoft.Extensions.Logging;
+ using SixLabors.ImageSharp;
+-using SixLabors.ImageSharp.Formats;
+-using SixLabors.ImageSharp.Formats.Jpeg;
+-using SixLabors.ImageSharp.Formats.Png;
+-using SixLabors.ImageSharp.Formats.Webp;
+ using SixLabors.ImageSharp.PixelFormats;
+ 
+ namespace BetterGenshinImpact.Service.Notifier;
+@@ -83,7 +80,6 @@ public class DiscordBotNotifier : INotifier
+     private readonly string _botToken;
+     private readonly List<TargetEntry> _targets;
+     private readonly string _imageFormat;
+-    private readonly IImageEncoder _imageEncoder;
+     private readonly DiscordBotApiClient _apiClient;
+ 
+     /// <summary>
+@@ -123,16 +119,9 @@ public class DiscordBotNotifier : INotifier
+             .ToList() ?? [];
+ 
+         // 与 DiscordWebhookNotifier 保持一致：截图编码选项来自同一个下拉框，未识别时回落到 JPEG
+-        var format = string.IsNullOrWhiteSpace(imageFormat)
+-            ? nameof(DiscordWebhookNotifier.ImageEncoderEnum.Jpeg)
+-            : imageFormat;
+-        _imageFormat = format.ToLower();
+-        _imageEncoder = format switch
+-        {
+-            nameof(DiscordWebhookNotifier.ImageEncoderEnum.Png) => new PngEncoder(),
+-            nameof(DiscordWebhookNotifier.ImageEncoderEnum.WebP) => new WebpEncoder(),
+-            _ => new JpegEncoder(),
+-        };
++        _imageFormat = string.IsNullOrWhiteSpace(imageFormat)
++            ? DiscordImageFormatNames.FollowGlobal
++            : imageFormat.Trim();
+ 
+         _apiClient = new DiscordBotApiClient(httpClient, _botToken);
+     }
+@@ -152,8 +141,11 @@ public class DiscordBotNotifier : INotifier
+             throw new NotifierException("尚未设置 Discord 推送目标");
+ 
+         // 截图只编码一次，多个目标共用，避免重复压缩
+-        var fileName = content.Screenshot == null ? null : $"screenshot.{_imageFormat}";
+-        var attachment = content.Screenshot == null ? null : await EncodeScreenshotAsync(content.Screenshot);
++        var encoded = content.Screenshot == null
++            ? null
++            : await NotificationScreenshotEncoder.ResolveForChannelAsync(content, _imageFormat);
++        var fileName = encoded?.FileName;
++        var attachment = encoded?.Bytes;
+         var payload = BuildPayload(content, fileName);
+ 
+         var successCount = 0;
+@@ -166,7 +158,7 @@ public class DiscordBotNotifier : INotifier
+                 var channelId = DiscordBotTargetTypes.IsDirectMessage(target.Type)
+                     ? await ResolveDirectMessageChannelAsync(target.Id)
+                     : target.Id;
+-                await PostMessageAsync(channelId, payload, attachment, fileName);
++                await PostMessageAsync(channelId, payload, attachment, fileName, encoded?.MimeType);
+                 successCount++;
+             }
+             catch (System.Exception ex)
+@@ -216,7 +208,9 @@ public class DiscordBotNotifier : INotifier
+     /// <summary>
+     /// 把消息发送到指定频道（频道 ID 或私信频道 ID 都适用）。
+     /// </summary>
+-    private async Task PostMessageAsync(string channelId, Dictionary<string, object> payload, byte[]? attachment, string? fileName)
++    private async Task PostMessageAsync(
++        string channelId, Dictionary<string, object> payload,
++        byte[]? attachment, string? fileName, string? mimeType)
+     {
+         HttpContent requestContent;
+ 
+@@ -224,7 +218,7 @@ public class DiscordBotNotifier : INotifier
+         {
+             var multipart = new MultipartFormDataContent("boundary");
+             var imageContent = new ByteArrayContent(attachment);
+-            imageContent.Headers.ContentType = MediaTypeHeaderValue.Parse($"image/{_imageFormat}");
++            imageContent.Headers.ContentType = MediaTypeHeaderValue.Parse(mimeType!);
+             multipart.Add(imageContent, "files[0]", fileName);
+             multipart.Add(JsonContent.Create(payload), "payload_json");
+             requestContent = multipart;
+@@ -251,16 +245,6 @@ public class DiscordBotNotifier : INotifier
+         throw new NotifierException($"Discord 推送失败 ({(int)response.StatusCode})：{detail}");
+     }
+ 
+-    /// <summary>
+-    /// 按配置的编码器把截图编码为字节数组。
+-    /// </summary>
+-    private async Task<byte[]> EncodeScreenshotAsync(Image<Rgb24> screenshot)
+-    {
+-        using var ms = new MemoryStream();
+-        await screenshot.SaveAsync(ms, _imageEncoder);
+-        return ms.ToArray();
+-    }
+-
+     /// <summary>
+     /// 日志里使用的目标名称：优先显示名，没有则退回 ID。
+     /// </summary>
+diff --git a/BetterGenshinImpact/Service/Notifier/DiscordWebhookNotifier.cs b/BetterGenshinImpact/Service/Notifier/DiscordWebhookNotifier.cs
+index 70d0d9e88..99effe175 100644
+--- a/BetterGenshinImpact/Service/Notifier/DiscordWebhookNotifier.cs
++++ b/BetterGenshinImpact/Service/Notifier/DiscordWebhookNotifier.cs
+@@ -1,4 +1,4 @@
+-﻿using System;
++using System;
+ using System.Collections.Generic;
+ using System.IO;
+ using System.Net.Http;
+@@ -7,13 +7,10 @@ using System.Net.Http.Json;
+ using System.Threading.Tasks;
+ using System.Web;
+ using BetterGenshinImpact.Service.Notification.Model;
++using BetterGenshinImpact.Service.Notification;
+ using BetterGenshinImpact.Service.Notifier.Exception;
+ using BetterGenshinImpact.Service.Notifier.Interface;
+ using Microsoft.Extensions.Logging;
+-using SixLabors.ImageSharp.Formats;
+-using SixLabors.ImageSharp.Formats.Jpeg;
+-using SixLabors.ImageSharp.Formats.Png;
+-using SixLabors.ImageSharp.Formats.Webp;
+ 
+ namespace BetterGenshinImpact.Service.Notifier;
+ 
+@@ -27,7 +24,6 @@ public class DiscordWebhookNotifier : INotifier
+     private readonly string _username;
+     private readonly string _avatarUrl;
+     private readonly string _imageFormat;
+-    private readonly IImageEncoder _imageEncoder;
+ 
+     public enum ImageEncoderEnum
+     {
+@@ -48,13 +44,9 @@ public class DiscordWebhookNotifier : INotifier
+         _webhookUrl = webhookUrl;
+         _username = username;
+         _avatarUrl = avatarUrl;
+-        _imageFormat = imageFormat.ToLower();
+-        _imageEncoder = imageFormat switch
+-        {
+-            nameof(ImageEncoderEnum.Png) => new PngEncoder(),
+-            nameof(ImageEncoderEnum.WebP) => new WebpEncoder(),
+-            _ => new JpegEncoder(),
+-        };
++        _imageFormat = string.IsNullOrWhiteSpace(imageFormat)
++            ? DiscordImageFormatNames.FollowGlobal
++            : imageFormat.Trim();
+     }
+ 
+     public string Name { get; set; } = "Discord Webhook";
+@@ -92,7 +84,8 @@ public class DiscordWebhookNotifier : INotifier
+ 
+         if (content.Screenshot != null)
+         {
+-            var fileName = $"screenshot.{_imageFormat}";
++            var encoded = await NotificationScreenshotEncoder.ResolveForChannelAsync(content, _imageFormat);
++            var fileName = encoded!.FileName;
+             payloadJson["attachments"] = new List<object> { new { id = 0, filename = fileName } };
+             components = new List<object>
+             {
+@@ -111,15 +104,9 @@ public class DiscordWebhookNotifier : INotifier
+             payloadJson["components"] = new List<object> { new { type = 17, components } };
+ 
+             var multipart = new MultipartFormDataContent("boundary");
+-            using (var ms = new MemoryStream())
+-            {
+-                await content.Screenshot.SaveAsync(ms, _imageEncoder);
+-                var imageContent = new ByteArrayContent(ms.ToArray());
+-                imageContent.Headers.ContentType = MediaTypeHeaderValue.Parse(
+-                    $"image/{_imageFormat}"
+-                );
+-                multipart.Add(imageContent, "files[0]", fileName);
+-            }
++            var imageContent = new ByteArrayContent(encoded.Bytes);
++            imageContent.Headers.ContentType = MediaTypeHeaderValue.Parse(encoded.MimeType);
++            multipart.Add(imageContent, "files[0]", fileName);
+             multipart.Add(JsonContent.Create(payloadJson), "payload_json");
+             requestContent = multipart;
+         }
+diff --git a/BetterGenshinImpact/Service/Notifier/EmailNotifier.cs b/BetterGenshinImpact/Service/Notifier/EmailNotifier.cs
+index b2bf3b77d..4fc549bbe 100644
+--- a/BetterGenshinImpact/Service/Notifier/EmailNotifier.cs
++++ b/BetterGenshinImpact/Service/Notifier/EmailNotifier.cs
+@@ -65,13 +65,11 @@ namespace BetterGenshinImpact.Service.Notifier
+             // 添加图片附件（如果存在）
+             if (content.Screenshot != null)
+             {
+-                using var memoryStream = new MemoryStream();
+-                // 将图片保存到内存流
+-                await content.Screenshot.SaveAsJpegAsync(memoryStream);
+-                memoryStream.Position = 0; // 重置流位置
+-                    
+-                // 添加附件
+-                var attachment = await bodyBuilder.Attachments.AddAsync("screenshot.jpg", memoryStream, ContentType.Parse("image/jpeg"));
++                var encoded = content.EncodedScreenshot
++                              ?? throw new NotifierException("通知截图编码失败，无法添加邮件附件");
++                using var memoryStream = new MemoryStream(encoded.Bytes);
++                var attachment = await bodyBuilder.Attachments.AddAsync(
++                    encoded.FileName, memoryStream, ContentType.Parse(encoded.MimeType));
+                 attachment.ContentId = "screenshot";
+             }
+ 
+@@ -188,4 +186,4 @@ namespace BetterGenshinImpact.Service.Notifier
+             return builder.ToString();
+         }
+     }
+-}
+\ No newline at end of file
++}
+diff --git a/BetterGenshinImpact/Service/Notifier/FeishuNotifier.cs b/BetterGenshinImpact/Service/Notifier/FeishuNotifier.cs
+index 7a5ba52e1..1d45b90e8 100644
+--- a/BetterGenshinImpact/Service/Notifier/FeishuNotifier.cs
++++ b/BetterGenshinImpact/Service/Notifier/FeishuNotifier.cs
+@@ -1,4 +1,5 @@
+ using BetterGenshinImpact.Service.Notification.Model;
++using BetterGenshinImpact.Service.Notification;
+ using BetterGenshinImpact.Service.Notification.Model.Enum;
+ using BetterGenshinImpact.Service.Notifier.Exception;
+ using BetterGenshinImpact.Service.Notifier.Interface;
+@@ -58,7 +59,7 @@ public class FeishuNotifier : INotifier, IDisposable
+             string? imageKey = null;
+             if (content.Screenshot != null && HasAppCredentials())
+             {
+-                imageKey = await UploadImageAsync(content.Screenshot, await GetAccessTokenAsync());
++                imageKey = await UploadImageAsync(content.EncodedScreenshot, await GetAccessTokenAsync());
+             }
+ 
+             using var requestContent = CreateCardContent(content, imageKey);
+@@ -258,16 +259,17 @@ public class FeishuNotifier : INotifier, IDisposable
+         return false;
+     }
+ 
+-    private async Task<string> UploadImageAsync(Image<Rgb24> image, string accessToken)
++    private async Task<string> UploadImageAsync(EncodedNotificationScreenshot? screenshot, string accessToken)
+     {
+-        using var memoryStream = new MemoryStream();
+-        await image.SaveAsPngAsync(memoryStream);
+-        memoryStream.Position = 0;
++        if (screenshot == null)
++        {
++            throw new NotifierException("通知截图编码失败，无法上传飞书图片");
++        }
+ 
+         using var multipartContent = new MultipartFormDataContent();
+-        using var imageContent = new StreamContent(memoryStream);
+-        imageContent.Headers.ContentType = new MediaTypeHeaderValue("image/png");
+-        multipartContent.Add(imageContent, "image", "image.png");
++        using var imageContent = new ByteArrayContent(screenshot.Bytes);
++        imageContent.Headers.ContentType = new MediaTypeHeaderValue(screenshot.MimeType);
++        multipartContent.Add(imageContent, "image", screenshot.FileName);
+         multipartContent.Add(new StringContent("message"), "image_type");
+ 
+         using var request = new HttpRequestMessage(HttpMethod.Post, _uploadImageUrl)
+diff --git a/BetterGenshinImpact/Service/Notifier/OneBotNotifier.cs b/BetterGenshinImpact/Service/Notifier/OneBotNotifier.cs
+index 54ed2c244..0e87c00b8 100644
+--- a/BetterGenshinImpact/Service/Notifier/OneBotNotifier.cs
++++ b/BetterGenshinImpact/Service/Notifier/OneBotNotifier.cs
+@@ -108,9 +108,9 @@ public class OneBotNotifier : INotifier
+         // 如果有截图，添加图片消息
+         if (content.Screenshot != null)
+         {
+-            using var ms = new MemoryStream();
+-            await content.Screenshot.SaveAsPngAsync(ms);
+-            var base64Image = Convert.ToBase64String(ms.ToArray());
++            var encoded = content.EncodedScreenshot
++                          ?? throw new NotifierException("通知截图编码失败，无法发送 OneBot 图片");
++            var base64Image = encoded.ToBase64();
+ 
+             messageContent.Add(new
+             {
+diff --git a/BetterGenshinImpact/Service/Notifier/QqNotifier.cs b/BetterGenshinImpact/Service/Notifier/QqNotifier.cs
+index 25672ea19..a901834be 100644
+--- a/BetterGenshinImpact/Service/Notifier/QqNotifier.cs
++++ b/BetterGenshinImpact/Service/Notifier/QqNotifier.cs
+@@ -10,6 +10,7 @@ using System.Threading;
+ using System.Threading.Tasks;
+ using BetterGenshinImpact.Service.Notification.Model;
+ using BetterGenshinImpact.Service.Notification.Model.Enum;
++using BetterGenshinImpact.Service.Notification;
+ using BetterGenshinImpact.Service.Notifier.Exception;
+ using BetterGenshinImpact.Service.Notifier.Interface;
+ using Microsoft.Extensions.Logging;
+@@ -90,7 +91,7 @@ public sealed class QqNotifier : INotifier
+                     {
+                         try
+                         {
+-                            await SendImageAsync(target, content.Screenshot, ct);
++                            await SendImageAsync(target, content.EncodedScreenshot, ct);
+                         }
+                         catch (System.Exception ex)
+                         {
+@@ -239,16 +240,14 @@ public sealed class QqNotifier : INotifier
+     /// 发送截图图片消息（msg_type=7）到指定目标 baseUrl（C2C 或群）：
+     /// 先分片上传图片拿到 file_info，再发富媒体消息。
+     /// </summary>
+-    private async Task SendImageAsync(string baseUrl, Image<Rgb24> screenshot, CancellationToken ct)
++    private async Task SendImageAsync(string baseUrl, EncodedNotificationScreenshot? screenshot, CancellationToken ct)
+     {
+-        byte[] imageBytes;
+-        using (var ms = new MemoryStream())
++        if (screenshot == null)
+         {
+-            screenshot.SaveAsJpeg(ms);
+-            imageBytes = ms.ToArray();
++            throw new NotifierException("通知截图编码失败，无法发送 QQ 图片");
+         }
+ 
+-        var fileInfo = await UploadImageChunkedAsync(baseUrl, imageBytes, ct);
++        var fileInfo = await UploadImageChunkedAsync(baseUrl, screenshot.Bytes, screenshot.FileName, ct);
+ 
+         var body = JsonSerializer.Serialize(new
+         {
+@@ -265,9 +264,8 @@ public sealed class QqNotifier : INotifier
+     /// 分片上传图片：prepare → 逐片 PUT → part_finish → 合并拿 file_info。
+     /// 上传阶段幂等，可重试。
+     /// </summary>
+-    private async Task<string> UploadImageChunkedAsync(string baseUrl, byte[] imageBytes, CancellationToken ct)
++    private async Task<string> UploadImageChunkedAsync(string baseUrl, byte[] imageBytes, string fileName, CancellationToken ct)
+     {
+-        var fileName = "screenshot.jpg";
+         var md5 = Convert.ToHexString(MD5.HashData(imageBytes)).ToLower();
+         var sha1 = Convert.ToHexString(SHA1.HashData(imageBytes)).ToLower();
+         var md5First10m = Convert.ToHexString(MD5.HashData(imageBytes.AsSpan(0, Math.Min(imageBytes.Length, 10002432)))).ToLower();
+@@ -439,4 +437,4 @@ public sealed class QqNotifier : INotifier
+         }
+         throw lastException ?? new NotifierException("QQ 请求重试后仍失败");
+     }
+-}
+\ No newline at end of file
++}
+diff --git a/BetterGenshinImpact/Service/Notifier/TelegramNotifier.cs b/BetterGenshinImpact/Service/Notifier/TelegramNotifier.cs
+index a78f4f85e..e19fc33dd 100644
+--- a/BetterGenshinImpact/Service/Notifier/TelegramNotifier.cs
++++ b/BetterGenshinImpact/Service/Notifier/TelegramNotifier.cs
+@@ -7,12 +7,9 @@ using System.Text;
+ using System.Text.Json;
+ using System.Threading.Tasks;
+ using BetterGenshinImpact.Service.Notification.Model;
++using BetterGenshinImpact.Service.Notification;
+ using BetterGenshinImpact.Service.Notifier.Exception;
+ using BetterGenshinImpact.Service.Notifier.Interface;
+-using SixLabors.ImageSharp;
+-using SixLabors.ImageSharp.Formats.Jpeg;
+-using SixLabors.ImageSharp.PixelFormats;
+-using SixLabors.ImageSharp.Processing;
+ 
+ namespace BetterGenshinImpact.Service.Notifier;
+ 
+@@ -22,7 +19,7 @@ public class TelegramNotifier : INotifier, IDisposable
+     private const string DefaultApiUrl = "https://api.telegram.org/bot";
+ 
+     /// <summary>
+-    /// Telegram sendPhoto 对上传图片的大小限制（10 MiB）。
++    /// Telegram sendPhoto 对上传图片的大小限制（10 MiB），仅用于超限失败提示。
+     /// </summary>
+     private const int MaxPhotoSize = 10 * 1024 * 1024;
+ 
+@@ -126,7 +123,7 @@ public class TelegramNotifier : INotifier, IDisposable
+         {
+             if (content.Screenshot != null)
+             {
+-                await SendImageMessageAsync(content.Screenshot, content.Message.Length < 1024 ? content.Message : null);
++                await SendImageMessageAsync(content.EncodedScreenshot, content.Message.Length < 1024 ? content.Message : null);
+                 if (content.Message.Length < 1024) return;
+             }
+ 
+@@ -146,43 +143,25 @@ public class TelegramNotifier : INotifier, IDisposable
+         }
+     }
+ 
+-    private async Task SendImageMessageAsync(Image<Rgb24> image, string? caption)
++    private async Task SendImageMessageAsync(EncodedNotificationScreenshot? screenshot, string? caption)
+     {
+-        var endpoint = $"{TelegramApiBaseUrl}{TelegramBotToken}/sendPhoto";
+-        using var memoryStream = new MemoryStream();
+-        await image.SaveAsPngAsync(memoryStream);
+-        var fileName = "image.png";
+-        var mediaType = "image/png";
+-
+-        // 普通截图保留 PNG；超限时转为 JPEG，并按实际编码长度决定是否继续缩小。
+-        if (memoryStream.Length > MaxPhotoSize)
++        if (screenshot == null)
+         {
+-            // 通知截图可能被多个渠道共享，只处理副本，避免改变其他通知器收到的原图。
+-            using var photo = image.Clone();
+-            var encoder = new JpegEncoder { Quality = 85, SkipMetadata = true };
+-            while (true)
+-            {
+-                memoryStream.SetLength(0);
+-                memoryStream.Position = 0;
+-                await photo.SaveAsJpegAsync(memoryStream, encoder);
+-                if (memoryStream.Length <= MaxPhotoSize) break;
+-
+-                // 更高分辨率的截图在 JPEG 编码后仍可能超限，保持比例逐步降低尺寸。
+-                photo.Mutate(context => context.Resize(
+-                    Math.Max(1, (int)(photo.Width * 0.8)), Math.Max(1, (int)(photo.Height * 0.8))));
+-            }
+-
+-            fileName = "image.jpg";
+-            mediaType = "image/jpeg";
++            throw new NotifierException("通知截图编码失败，无法发送 Telegram 图片");
+         }
+ 
+-        memoryStream.Position = 0;
++        if (screenshot.Bytes.Length > MaxPhotoSize)
++        {
++            throw new NotifierException(
++                $"Telegram 图片超过 {MaxPhotoSize / (1024 * 1024)} MiB 限制（当前 {screenshot.Bytes.Length / 1024} KiB），保持原尺寸与所选格式，可降低 JPEG 质量后重试");
++        }
+ 
+-        var photoContent = new StreamContent(memoryStream);
+-        photoContent.Headers.ContentType = new MediaTypeHeaderValue(mediaType);
++        var endpoint = $"{TelegramApiBaseUrl}{TelegramBotToken}/sendPhoto";
++        var photoContent = new ByteArrayContent(screenshot.Bytes);
++        photoContent.Headers.ContentType = new MediaTypeHeaderValue(screenshot.MimeType);
+         using var content = new MultipartFormDataContent
+         {
+-            { photoContent, "photo", fileName },
++            { photoContent, "photo", screenshot.FileName },
+             { new StringContent(TelegramChatId), "chat_id" }
+         };
+         if (!string.IsNullOrEmpty(caption)) content.Add(new StringContent(caption), "caption");
+diff --git a/BetterGenshinImpact/Service/Notifier/WebhookNotifier.cs b/BetterGenshinImpact/Service/Notifier/WebhookNotifier.cs
+index 9a4ceca13..91dec7fe3 100644
+--- a/BetterGenshinImpact/Service/Notifier/WebhookNotifier.cs
++++ b/BetterGenshinImpact/Service/Notifier/WebhookNotifier.cs
+@@ -74,7 +74,7 @@ public class WebhookNotifier : INotifier
+             { "result", notificationData.Result },
+             { "timestamp", notificationData.Timestamp },
+             // 修改截图数据的处理方式，先转换为字节数组再进行 Base64 编码
+-            { "screenshot", ConvertToBase64(notificationData.Screenshot) },
++            { "screenshot", notificationData.EncodedScreenshot?.ToBase64() },
+             { "message", notificationData.Message },
+             { "data", notificationData.Data }
+         };
+@@ -84,16 +84,4 @@ public class WebhookNotifier : INotifier
+         return new StringContent(serializedData, Encoding.UTF8, "application/json");
+     }
+ 
+-    // 添加新的辅助方法，用于将图像转换为 Base64 字符串
+-    private static string? ConvertToBase64(Image<Rgb24>? imageObj)
+-    {
+-        if (imageObj == null)
+-        {
+-            return null;
+-        }
+-
+-        using var ms = new MemoryStream();
+-        imageObj.Save(ms, new JpegEncoder());
+-        return Convert.ToBase64String(ms.ToArray());
+-    }
+ }
+diff --git a/BetterGenshinImpact/Service/Notifier/WechatClawbotNotifier.cs b/BetterGenshinImpact/Service/Notifier/WechatClawbotNotifier.cs
+index 99bd8d62c..2cd60d72a 100644
+--- a/BetterGenshinImpact/Service/Notifier/WechatClawbotNotifier.cs
++++ b/BetterGenshinImpact/Service/Notifier/WechatClawbotNotifier.cs
+@@ -87,7 +87,7 @@ public sealed class WechatClawbotNotifier : INotifier, IDisposable
+             {
+                 try
+                 {
+-                    await SendImageAsync(content.Screenshot, ct);
++                    await SendImageAsync(content.EncodedScreenshot, ct);
+                 }
+                 catch (System.Exception ex)
+                 {
+@@ -162,16 +162,14 @@ public sealed class WechatClawbotNotifier : INotifier, IDisposable
+     /// <summary>
+     /// 发送截图图片消息：先上传图片拿到 CDN 引用，再发图片消息。
+     /// </summary>
+-    private async Task SendImageAsync(Image<Rgb24> screenshot, CancellationToken ct)
++    private async Task SendImageAsync(EncodedNotificationScreenshot? screenshot, CancellationToken ct)
+     {
+-        byte[] imageBytes;
+-        using (var ms = new MemoryStream())
++        if (screenshot == null)
+         {
+-            screenshot.SaveAsJpeg(ms);
+-            imageBytes = ms.ToArray();
++            throw new NotifierException("通知截图编码失败，无法发送微信 Clawbot 图片");
+         }
+ 
+-        var uploaded = await UploadImageAsync(imageBytes, ct);
++        var uploaded = await UploadImageAsync(screenshot.Bytes, ct);
+         var contextToken = await _session.GetContextTokenAsync(ct);
+ 
+         var body = JsonSerializer.Serialize(new
+diff --git a/BetterGenshinImpact/Service/Notifier/WindowsUwpNotifier.cs b/BetterGenshinImpact/Service/Notifier/WindowsUwpNotifier.cs
+index 46472fcff..d48610fbe 100644
+--- a/BetterGenshinImpact/Service/Notifier/WindowsUwpNotifier.cs
++++ b/BetterGenshinImpact/Service/Notifier/WindowsUwpNotifier.cs
+@@ -1,8 +1,9 @@
+-﻿using System;
++using System;
+ using System.IO;
+ using System.Threading.Tasks;
+ using BetterGenshinImpact.Helpers;
+ using BetterGenshinImpact.Service.Notification.Model;
++using BetterGenshinImpact.Service.Notifier.Exception;
+ using BetterGenshinImpact.Service.Notifier.Interface;
+ using Microsoft.Toolkit.Uwp.Notifications;
+ using SixLabors.ImageSharp;
+@@ -13,15 +14,17 @@ public class WindowsUwpNotifier : INotifier
+ {
+     public string Name => "Windows通知";
+ 
+-    public Task SendAsync(BaseNotificationData data)
++    public async Task SendAsync(BaseNotificationData data)
+     {
+         var toastBuilder = new ToastContentBuilder();
+ 
+         if (data.Screenshot != null)
+         {
+-            string uniqueFileName = $"notification_image_{Guid.NewGuid()}.png";
++            var encoded = data.EncodedScreenshot
++                          ?? throw new NotifierException("通知截图编码失败，无法发送 Windows 通知图片");
++            string uniqueFileName = $"notification_image_{Guid.NewGuid()}.{encoded.Extension}";
+             string imagePath = Path.Combine(TempManager.GetTempDirectory(), uniqueFileName);
+-            data.Screenshot.SaveAsPng(imagePath);
++            await File.WriteAllBytesAsync(imagePath, encoded.Bytes);
+             toastBuilder.AddHeroImage(new Uri(imagePath));
+         }
+ 
+@@ -35,6 +38,5 @@ public class WindowsUwpNotifier : INotifier
+             toast.Group = data.Event.ToString();
+             toast.ExpirationTime = DateTime.Now.AddHours(12);
+         });
+-        return Task.CompletedTask;
+     }
+ }
+diff --git a/BetterGenshinImpact/Service/Notifier/WorkWeixinNotifier.cs b/BetterGenshinImpact/Service/Notifier/WorkWeixinNotifier.cs
+index cd88ddae6..ff05703c9 100644
+--- a/BetterGenshinImpact/Service/Notifier/WorkWeixinNotifier.cs
++++ b/BetterGenshinImpact/Service/Notifier/WorkWeixinNotifier.cs
+@@ -9,6 +9,7 @@ using System.Text.Json;
+ using System.Threading;
+ using System.Threading.Tasks;
+ using BetterGenshinImpact.Service.Notification.Model;
++using BetterGenshinImpact.Service.Notification;
+ using SixLabors.ImageSharp;
+ using SixLabors.ImageSharp.PixelFormats;
+ 
+@@ -40,7 +41,7 @@ public class WorkWeixinNotifier : INotifier
+             // If there's a screenshot, send it first as an image
+             if (content.Screenshot != null)
+             {
+-                var imagePayload = await TransformImageData(content.Screenshot);
++                var imagePayload = await TransformImageData(content.EncodedScreenshot);
+                 var imageResponse = await _httpClient.PostAsync(Endpoint, imagePayload);
+ 
+                 if (!imageResponse.IsSuccessStatusCode)
+@@ -73,9 +74,15 @@ public class WorkWeixinNotifier : INotifier
+         }
+     }
+ 
+-    private async Task<StringContent> TransformImageData(Image<Rgb24> screenshot)
++    private async Task<StringContent> TransformImageData(EncodedNotificationScreenshot? screenshot)
+     {
+-        var base64Image = ConvertImageToBase64(screenshot, out var md5Image);
++        if (screenshot == null)
++        {
++            throw new NotifierException("通知截图编码失败，无法发送企业微信图片");
++        }
++
++        var base64Image = screenshot.ToBase64();
++        var md5Image = Convert.ToHexString(MD5.HashData(screenshot.Bytes)).ToLowerInvariant();
+         
+         var imageMessage = new
+         {
+@@ -106,23 +113,4 @@ public class WorkWeixinNotifier : INotifier
+         return new StringContent(serializedTextData, Encoding.UTF8, "application/json");
+     }
+ 
+-    private string ConvertImageToBase64(Image<Rgb24> image, out string md5Hash)
+-    {
+-        using (var ms = new MemoryStream())
+-        {
+-            // Save the image to a MemoryStream in JPEG format
+-            image.SaveAsJpeg(ms);
+-            byte[] imageBytes = ms.ToArray();
+-
+-            // Convert to Base64 (this will produce a single-line string)
+-            string base64String = Convert.ToBase64String(imageBytes);
+-
+-            // Compute the MD5 hash of the raw byte data
+-            byte[] hashBytes = MD5.HashData(imageBytes);
+-            // Convert hash bytes to a hex string
+-            md5Hash = BitConverter.ToString(hashBytes).Replace("-", "").ToLower();
+-
+-            return base64String;
+-        }
+-    }
+ }
 diff --git a/BetterGenshinImpact/Service/ScriptService.Startup.cs b/BetterGenshinImpact/Service/ScriptService.Startup.cs
 index 7ff06e265..c66a85458 100644
 --- a/BetterGenshinImpact/Service/ScriptService.Startup.cs
@@ -1219,7 +2195,7 @@ index 7ff06e265..c66a85458 100644
                  canRecover: () => !windowRecoveryLogged && !RunnerContext.Instance.IsSuspend
                      && runtime.Current?.Window is { IsMinimized: false } window
 diff --git a/BetterGenshinImpact/User/I18n/en.json b/BetterGenshinImpact/User/I18n/en.json
-index 5059e5a3d..b99cd08aa 100644
+index 2b4dd9b4b..c86debfc9 100644
 --- a/BetterGenshinImpact/User/I18n/en.json
 +++ b/BetterGenshinImpact/User/I18n/en.json
 @@ -1349,6 +1349,9 @@
@@ -1232,8 +2208,26 @@ index 5059e5a3d..b99cd08aa 100644
    "通知来源": "Notification Source",
    "通知渠道": "Notification Channel",
    "通知设置": "Notification Settings",
+@@ -1533,5 +1536,16 @@
+   "玛薇卡提前到达距离": "Mavuika early arrival distance",
+   "瓦雷莎提前到达距离": "Varesa early arrival distance",
+   "希诺宁提前到达距离": "Xilonen early arrival distance",
+-  "安娜丝塔夏提前到达距离": "Anastasya early arrival distance"
++  "安娜丝塔夏提前到达距离": "Anastasya early arrival distance",
++  "通知截图图片模式": "Notification Screenshot Image Mode",
++  "JPEG（推荐）": "JPEG (Recommended)",
++  "PNG（无损）": "PNG (Lossless)",
++  "JPEG 可通过调整质量减小图片体积；PNG 保留无损图像。": "JPEG reduces file size by adjusting quality; PNG preserves lossless image quality.",
++  "通知截图图片质量": "Notification Screenshot Image Quality",
++  "仅适用于 JPEG。数值越低，通常体积越小、细节越少；保持图片分辨率。": "Applies to JPEG only. Lower values usually mean smaller files and less detail; image resolution is preserved.",
++  "通知截图分辨率": "Notification Screenshot Resolution",
++  "单独控制尺寸缩放；选择保持原始分辨率时，只按图片模式和质量编码": "Controls size scaling independently; when keeping the original resolution, encoding uses only the image mode and quality",
++  "保持原始分辨率": "Keep Original Resolution",
++  "跟随通知截图图片模式": "Follow Notification Screenshot Image Mode",
++  "独立选择将覆盖全局图片模式；PNG 无损，JPEG 快速压缩，WebP 档案小，按需选择": "An independent choice overrides the global image mode; PNG is lossless, JPEG compresses quickly, and WebP files are smaller. Choose as needed."
+ }
 diff --git a/BetterGenshinImpact/User/I18n/it.json b/BetterGenshinImpact/User/I18n/it.json
-index 6f73dd98e..5ffb2f866 100644
+index 34d22fb45..d6c765679 100644
 --- a/BetterGenshinImpact/User/I18n/it.json
 +++ b/BetterGenshinImpact/User/I18n/it.json
 @@ -1349,6 +1349,9 @@
@@ -1246,8 +2240,26 @@ index 6f73dd98e..5ffb2f866 100644
    "通知来源": "Origine notifica",
    "通知渠道": "Canale di notifica",
    "通知设置": "Impostazioni notifiche",
+@@ -1533,5 +1536,16 @@
+   "玛薇卡提前到达距离": "Distanza di arrivo anticipato di Mavuika",
+   "瓦雷莎提前到达距离": "Distanza di arrivo anticipato di Varesa",
+   "希诺宁提前到达距离": "Distanza di arrivo anticipato di Xilonen",
+-  "安娜丝塔夏提前到达距离": "Distanza di arrivo anticipato di Anastasya"
++  "安娜丝塔夏提前到达距离": "Distanza di arrivo anticipato di Anastasya",
++  "通知截图图片模式": "Modalità immagine screenshot notifica",
++  "JPEG（推荐）": "JPEG (Consigliato)",
++  "PNG（无损）": "PNG (Senza perdita)",
++  "JPEG 可通过调整质量减小图片体积；PNG 保留无损图像。": "JPEG riduce le dimensioni regolando la qualità; PNG conserva l'immagine senza perdita.",
++  "通知截图图片质量": "Qualità immagine screenshot notifica",
++  "仅适用于 JPEG。数值越低，通常体积越小、细节越少；保持图片分辨率。": "Valido solo per JPEG. Valori più bassi riducono dimensioni e dettagli; la risoluzione resta invariata.",
++  "通知截图分辨率": "Risoluzione screenshot notifica",
++  "单独控制尺寸缩放；选择保持原始分辨率时，只按图片模式和质量编码": "Controlla separatamente il ridimensionamento; mantenendo la risoluzione originale si codifica solo in base a formato e qualità",
++  "保持原始分辨率": "Mantieni risoluzione originale",
++  "跟随通知截图图片模式": "Segui la modalità immagine screenshot notifica",
++  "独立选择将覆盖全局图片模式；PNG 无损，JPEG 快速压缩，WebP 档案小，按需选择": "Una scelta indipendente sovrascrive la modalità globale; PNG senza perdita, JPEG compressione rapida, WebP file più piccoli."
+ }
 diff --git a/BetterGenshinImpact/User/I18n/ja.json b/BetterGenshinImpact/User/I18n/ja.json
-index 34912c262..e864d0442 100644
+index 9d9f29727..fe04ff142 100644
 --- a/BetterGenshinImpact/User/I18n/ja.json
 +++ b/BetterGenshinImpact/User/I18n/ja.json
 @@ -1349,6 +1349,9 @@
@@ -1260,8 +2272,26 @@ index 34912c262..e864d0442 100644
    "通知来源": "通知元",
    "通知渠道": "通知チャネル",
    "通知设置": "通知設定",
+@@ -1533,5 +1536,16 @@
+   "玛薇卡提前到达距离": "マーヴィカの早期到達距離",
+   "瓦雷莎提前到达距离": "ヴァレサの早期到達距離",
+   "希诺宁提前到达距离": "シロネンの早期到達距離",
+-  "安娜丝塔夏提前到达距离": "アナスタシアの早期到達距離"
++  "安娜丝塔夏提前到达距离": "アナスタシアの早期到達距離",
++  "通知截图图片模式": "通知スクリーンショット画像形式",
++  "JPEG（推荐）": "JPEG（推奨）",
++  "PNG（无损）": "PNG（無劣化）",
++  "JPEG 可通过调整质量减小图片体积；PNG 保留无损图像。": "JPEG は画質を調整してファイルサイズを抑えます。PNG は無劣化で保存します。",
++  "通知截图图片质量": "通知スクリーンショット画質",
++  "仅适用于 JPEG。数值越低，通常体积越小、细节越少；保持图片分辨率。": "JPEG のみ適用されます。値が低いほどファイルが小さくなり細部が減ります。解像度は維持されます。",
++  "通知截图分辨率": "通知スクリーンショット解像度",
++  "单独控制尺寸缩放；选择保持原始分辨率时，只按图片模式和质量编码": "サイズ縮小を個別に制御します。元の解像度を維持する場合、画像形式と画質のみでエンコードします",
++  "保持原始分辨率": "元の解像度を維持",
++  "跟随通知截图图片模式": "通知スクリーンショット画像形式に従う",
++  "独立选择将覆盖全局图片模式；PNG 无损，JPEG 快速压缩，WebP 档案小，按需选择": "個別選択は全体の画像形式を上書きします。PNG は無劣化、JPEG は高速圧縮、WebP はファイルが小さくなります。"
+ }
 diff --git a/BetterGenshinImpact/User/I18n/ru.json b/BetterGenshinImpact/User/I18n/ru.json
-index 8da5bae49..8c92e18a6 100644
+index a480c16ff..ceb6ee6d7 100644
 --- a/BetterGenshinImpact/User/I18n/ru.json
 +++ b/BetterGenshinImpact/User/I18n/ru.json
 @@ -1349,6 +1349,9 @@
@@ -1274,6 +2304,24 @@ index 8da5bae49..8c92e18a6 100644
    "通知来源": "Источник уведомления",
    "通知渠道": "Канал уведомления",
    "通知设置": "Настройки уведомлений",
+@@ -1533,5 +1536,16 @@
+   "玛薇卡提前到达距离": "Дистанция раннего прибытия Мавуики",
+   "瓦雷莎提前到达距离": "Дистанция раннего прибытия Варесы",
+   "希诺宁提前到达距离": "Дистанция раннего прибытия Шилонен",
+-  "安娜丝塔夏提前到达距离": "Дистанция раннего прибытия Анастасии"
++  "安娜丝塔夏提前到达距离": "Дистанция раннего прибытия Анастасии",
++  "通知截图图片模式": "Формат изображения уведомлений",
++  "JPEG（推荐）": "JPEG (рекомендуется)",
++  "PNG（无损）": "PNG (без потерь)",
++  "JPEG 可通过调整质量减小图片体积；PNG 保留无损图像。": "JPEG уменьшает размер файла за счёт качества; PNG сохраняет изображение без потерь.",
++  "通知截图图片质量": "Качество изображения уведомлений",
++  "仅适用于 JPEG。数值越低，通常体积越小、细节越少；保持图片分辨率。": "Применяется только к JPEG. Меньше значение — меньше размер и детали; разрешение не меняется.",
++  "通知截图分辨率": "Разрешение скриншота уведомления",
++  "单独控制尺寸缩放；选择保持原始分辨率时，只按图片模式和质量编码": "Управляет масштабированием отдельно; при сохранении исходного разрешения кодирование использует только формат и качество",
++  "保持原始分辨率": "Сохранить исходное разрешение",
++  "跟随通知截图图片模式": "Следовать формату изображения уведомлений",
++  "独立选择将覆盖全局图片模式；PNG 无损，JPEG 快速压缩，WebP 档案小，按需选择": "Отдельный выбор переопределяет общий формат; PNG без потерь, JPEG сжимает быстро, WebP даёт меньший файл."
+ }
 diff --git a/BetterGenshinImpact/View/Pages/CommonSettingsPage.xaml b/BetterGenshinImpact/View/Pages/CommonSettingsPage.xaml
 index 7cce30707..d0de3ab81 100644
 --- a/BetterGenshinImpact/View/Pages/CommonSettingsPage.xaml
@@ -1342,7 +2390,7 @@ index 7cce30707..d0de3ab81 100644
                  <Grid>
                      <Grid.RowDefinitions>
 diff --git a/BetterGenshinImpact/View/Pages/NotificationSettingsPage.xaml b/BetterGenshinImpact/View/Pages/NotificationSettingsPage.xaml
-index bc258f4b6..2b4a60d32 100644
+index bc258f4b6..4811af07d 100644
 --- a/BetterGenshinImpact/View/Pages/NotificationSettingsPage.xaml
 +++ b/BetterGenshinImpact/View/Pages/NotificationSettingsPage.xaml
 @@ -6,6 +6,7 @@
@@ -1353,7 +2401,7 @@ index bc258f4b6..2b4a60d32 100644
        Title="NotificationSettingsPage"
        d:DataContext="{d:DesignInstance Type=pages:NotificationSettingsPageViewModel}"
        d:DesignHeight="1500"
-@@ -78,6 +79,42 @@
+@@ -78,6 +79,116 @@
                                       Margin="0,0,36,0"
                                       IsChecked="{Binding Config.NotificationConfig.IncludeScreenShot, Mode=TwoWay}" />
                  </Grid>
@@ -1369,12 +2417,86 @@ index bc258f4b6..2b4a60d32 100644
 +                    <ui:TextBlock Grid.Row="0"
 +                                  Grid.Column="0"
 +                                  FontTypography="Body"
-+                                  Text="{i18n:T 通知截图压缩分辨率}"
++                                  Text="{i18n:T 通知截图图片模式}"
 +                                  TextWrapping="Wrap" />
 +                    <ui:TextBlock Grid.Row="1"
 +                                  Grid.Column="0"
 +                                  Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
-+                                  Text="{i18n:T 选择 16:9 目标分辨率缩小通知截图，超过目标才缩小；不压缩则保持原图}"
++                                  Text="{i18n:T JPEG 可通过调整质量减小图片体积；PNG 保留无损图像。}"
++                                  TextWrapping="Wrap" />
++                    <ComboBox Grid.Row="0"
++                              Grid.RowSpan="2"
++                              Grid.Column="1"
++                              MinWidth="160"
++                              Margin="0,0,36,0"
++                              VerticalAlignment="Center"
++                              IsEnabled="{Binding Config.NotificationConfig.IncludeScreenShot}"
++                              SelectedValue="{Binding Config.NotificationConfig.ScreenshotFormat, Mode=TwoWay}"
++                              SelectedValuePath="Tag">
++                        <ComboBoxItem Content="{i18n:T JPEG（推荐）}" Tag="{x:Static notification:NotificationScreenshotFormat.Jpeg}" />
++                        <ComboBoxItem Content="{i18n:T PNG（无损）}" Tag="{x:Static notification:NotificationScreenshotFormat.Png}" />
++                    </ComboBox>
++                </Grid>
++                <Grid Margin="16"
++                      Visibility="{Binding IsScreenshotQualityVisible, Converter={StaticResource BooleanToVisibilityConverter}}">
++                    <Grid.RowDefinitions>
++                        <RowDefinition Height="Auto" />
++                        <RowDefinition Height="Auto" />
++                    </Grid.RowDefinitions>
++                    <Grid.ColumnDefinitions>
++                        <ColumnDefinition Width="*" />
++                        <ColumnDefinition Width="Auto" />
++                    </Grid.ColumnDefinitions>
++                    <ui:TextBlock Grid.Row="0"
++                                  Grid.Column="0"
++                                  FontTypography="Body"
++                                  Text="{i18n:T 通知截图图片质量}"
++                                  TextWrapping="Wrap" />
++                    <ui:TextBlock Grid.Row="1"
++                                  Grid.Column="0"
++                                  Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
++                                  Text="{i18n:T 仅适用于 JPEG。数值越低，通常体积越小、细节越少；保持图片分辨率。}"
++                                  TextWrapping="Wrap" />
++                    <StackPanel Grid.Row="0"
++                                Grid.RowSpan="2"
++                                Grid.Column="1"
++                                Margin="16,0,36,0"
++                                VerticalAlignment="Center"
++                                Orientation="Horizontal">
++                        <Slider Width="160"
++                                VerticalAlignment="Center"
++                                IsEnabled="{Binding Config.NotificationConfig.IncludeScreenShot}"
++                                IsSnapToTickEnabled="True"
++                                Maximum="100"
++                                Minimum="1"
++                                TickFrequency="1"
++                                Value="{Binding Config.NotificationConfig.ScreenshotJpegQuality, Mode=TwoWay}" />
++                        <TextBlock MinWidth="32"
++                                   Margin="12,0,0,0"
++                                   VerticalAlignment="Center"
++                                   FontFamily="Cascadia Mono, Consolas, Courier New, monospace"
++                                   FontSize="14"
++                                   Text="{Binding Config.NotificationConfig.ScreenshotJpegQuality}" />
++                    </StackPanel>
++                </Grid>
++                <Grid Margin="16">
++                    <Grid.RowDefinitions>
++                        <RowDefinition Height="Auto" />
++                        <RowDefinition Height="Auto" />
++                    </Grid.RowDefinitions>
++                    <Grid.ColumnDefinitions>
++                        <ColumnDefinition Width="*" />
++                        <ColumnDefinition Width="Auto" />
++                    </Grid.ColumnDefinitions>
++                    <ui:TextBlock Grid.Row="0"
++                                  Grid.Column="0"
++                                  FontTypography="Body"
++                                  Text="{i18n:T 通知截图分辨率}"
++                                  TextWrapping="Wrap" />
++                    <ui:TextBlock Grid.Row="1"
++                                  Grid.Column="0"
++                                  Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
++                                  Text="{i18n:T 单独控制尺寸缩放；选择保持原始分辨率时，只按图片模式和质量编码}"
 +                                  TextWrapping="Wrap" />
 +                    <ComboBox Grid.Row="0"
 +                              Grid.RowSpan="2"
@@ -1385,7 +2507,7 @@ index bc258f4b6..2b4a60d32 100644
 +                              IsEnabled="{Binding Config.NotificationConfig.IncludeScreenShot}"
 +                              SelectedValue="{Binding Config.NotificationConfig.ScreenshotSize, Mode=TwoWay}"
 +                              SelectedValuePath="Tag">
-+                        <ComboBoxItem Content="{i18n:T 不压缩（原图）}" Tag="{x:Static notification:NotificationScreenshotSize.None}" />
++                        <ComboBoxItem Content="{i18n:T 保持原始分辨率}" Tag="{x:Static notification:NotificationScreenshotSize.None}" />
 +                        <ComboBoxItem Content="1920 × 1080" Tag="{x:Static notification:NotificationScreenshotSize.Width1920}" />
 +                        <ComboBoxItem Content="1600 × 900" Tag="{x:Static notification:NotificationScreenshotSize.Width1600}" />
 +                        <ComboBoxItem Content="1280 × 720" Tag="{x:Static notification:NotificationScreenshotSize.Width1280}" />
@@ -1396,6 +2518,24 @@ index bc258f4b6..2b4a60d32 100644
                  <Grid Margin="16">
                      <Grid.RowDefinitions>
                          <RowDefinition Height="Auto" />
+@@ -2134,7 +2245,7 @@
+                     <ui:TextBlock Grid.Row="1"
+                                   Grid.Column="0"
+                                   Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
+-                                  Text="{i18n:T PNG 无损，JPEG 快速压缩，WebP 档案小，按需选择}"
++                                  Text="{i18n:T 独立选择将覆盖全局图片模式；PNG 无损，JPEG 快速压缩，WebP 档案小，按需选择}"
+                                   TextWrapping="Wrap" />
+                     <ComboBox Grid.Row="0"
+                               Grid.RowSpan="2"
+@@ -2142,7 +2253,7 @@
+                               Width="160"
+                               Margin="0,0,36,0"
+                               ItemsSource="{Binding DiscordImageEncoderNames}"
+-                              SelectedItem="{Binding Config.NotificationConfig.DiscordWebhookImageEncoder, Mode=TwoWay}" />
++                              SelectedValue="{Binding Config.NotificationConfig.DiscordWebhookImageEncoder, Mode=TwoWay}" />
+                 </Grid>
+                 <Grid Margin="16">
+                     <Grid.RowDefinitions>
 diff --git a/BetterGenshinImpact/View/Pages/View/ScriptGroupConfigView.xaml b/BetterGenshinImpact/View/Pages/View/ScriptGroupConfigView.xaml
 index 8c98876a9..50ec4f592 100644
 --- a/BetterGenshinImpact/View/Pages/View/ScriptGroupConfigView.xaml
@@ -1495,6 +2635,78 @@ index eee2823d1..743cc51cb 100644
      public ObservableCollection<PaddleOcrModelConfig> PaddleOcrModelConfigs { get; } =
          new(Enum.GetValues(typeof(PaddleOcrModelConfig)).Cast<PaddleOcrModelConfig>());
  
+diff --git a/BetterGenshinImpact/ViewModel/Pages/NotificationSettingsPageViewModel.cs b/BetterGenshinImpact/ViewModel/Pages/NotificationSettingsPageViewModel.cs
+index e740b647e..dfba3b7b2 100644
+--- a/BetterGenshinImpact/ViewModel/Pages/NotificationSettingsPageViewModel.cs
++++ b/BetterGenshinImpact/ViewModel/Pages/NotificationSettingsPageViewModel.cs
+@@ -69,11 +69,17 @@ public partial class NotificationSettingsPageViewModel : ObservableObject, IView
+ 
+     [ObservableProperty] private string[] _discordImageEncoderNames =
+     [
++        DiscordImageFormatNames.FollowGlobal,
+         nameof(DiscordWebhookNotifier.ImageEncoderEnum.Png),
+         nameof(DiscordWebhookNotifier.ImageEncoderEnum.Jpeg),
+         nameof(DiscordWebhookNotifier.ImageEncoderEnum.WebP)
+     ];
+ 
++    /// <summary>仅 JPEG 模式显示图片质量设置；PNG 模式隐藏该项。</summary>
++    public bool IsScreenshotQualityVisible =>
++        NotificationScreenshotEncoder.NormalizeFormat(Config.NotificationConfig.ScreenshotFormat)
++        == NotificationScreenshotFormat.Jpeg;
++
+     [ObservableProperty] private string _serverChanStatus = string.Empty;
+ 
+     [ObservableProperty] private string _meowStatus = string.Empty;
+@@ -141,6 +147,7 @@ public partial class NotificationSettingsPageViewModel : ObservableObject, IView
+         Config.NotificationConfig.PropertyChanged += OnNotificationConfigPropertyChanged;
+         ApplyNotificationEventSelectionFromConfig();
+         UpdateDiscordBotTargetSummary();
++        SyncDiscordImageEncoderFormat();
+ 
+         // 订阅微信 Clawbot 推送会话过期事件：普通发送（非测试按钮）失败时，
+         // 也能及时在设置页状态文本上提示用户如何重新激活推送端口。
+@@ -220,6 +227,19 @@ public partial class NotificationSettingsPageViewModel : ObservableObject, IView
+             return;
+         }
+ 
++        if (e.PropertyName == nameof(NotificationConfig.IncludeScreenShot) ||
++            e.PropertyName == nameof(NotificationConfig.ScreenshotFormat))
++        {
++            OnPropertyChanged(nameof(IsScreenshotQualityVisible));
++            return;
++        }
++
++        if (e.PropertyName == nameof(NotificationConfig.DiscordWebhookImageEncoder))
++        {
++            SyncDiscordImageEncoderFormat();
++            return;
++        }
++
+         if (e.PropertyName != nameof(NotificationConfig.NotificationEventSubscribe))
+         {
+             return;
+@@ -273,6 +293,21 @@ public partial class NotificationSettingsPageViewModel : ObservableObject, IView
+         UpdateNotificationEventSelectionSummary(unknownEventCodeCount);
+     }
+ 
++    /// <summary>
++    /// 旧配置中 Discord 独立格式为 Png/Jpeg/WebP 时原样保留；
++    /// 旧默认值 Jpeg 与新“跟随全局”语义无法区分，按设计文档默认跟随全局格式。
++    /// </summary>
++    private void SyncDiscordImageEncoderFormat()
++    {
++        var current = Config.NotificationConfig.DiscordWebhookImageEncoder;
++        if (!string.Equals(current, nameof(DiscordWebhookNotifier.ImageEncoderEnum.Jpeg), StringComparison.OrdinalIgnoreCase))
++        {
++            return;
++        }
++
++        Config.NotificationConfig.DiscordWebhookImageEncoder = DiscordImageFormatNames.FollowGlobal;
++    }
++
+     private void UpdateNotificationEventSubscribeFromSelection()
+     {
+         var normalizedEventCodes = NotificationEventSubscriptionHelper.NormalizeEventCodes(
 diff --git "a/Docs/DF\350\241\245\344\270\201\344\277\256\346\224\271\350\257\264\346\230\216.md" "b/Docs/DF\350\241\245\344\270\201\344\277\256\346\224\271\350\257\264\346\230\216.md"
 new file mode 100644
 index 000000000..19cb02a30
@@ -1693,6 +2905,240 @@ index 000000000..19cb02a30
 +| 传送前额外等待 | `BetterGenshinImpact/Core/Config/PathingPartyConfig.cs`、`BetterGenshinImpact/GameTask/AutoPathing/PathExecutor.cs`、`BetterGenshinImpact/View/Pages/View/ScriptGroupConfigView.xaml`、`Docs/传送前等待时间修改文档.md` |
 +| 版本号伪装与模型缓存 | `BetterGenshinImpact/Core/Config/CommonConfig.cs`、`BetterGenshinImpact/Core/Config/Global.cs`、`BetterGenshinImpact/Core/Recognition/ONNX/BgiOnnxModel.cs`、`BetterGenshinImpact/View/Pages/CommonSettingsPage.xaml`、`BetterGenshinImpact/ViewModel/Pages/CommonSettingsPageViewModel.cs`、`BetterGenshinImpact/ViewModel/MainWindowViewModel.cs` |
 +| 构建脚本与文档 | `build-actions-local.ps1`、`build-actions-new.ps1`、`clean.ps1`、`.gitignore`、`Docs/发布流程改造需求.md`、`Docs/传送前等待时间修改文档.md`、`Docs/DF补丁修改说明.md` |
+diff --git a/Docs/design/README.md b/Docs/design/README.md
+index 347ae6250..b72e7964b 100644
+--- a/Docs/design/README.md
++++ b/Docs/design/README.md
+@@ -6,6 +6,7 @@
+ 
+ ## 文档列表
+ 
++- [通知截图格式与质量压缩功能方案（2026-12-25，待实施）](notification-screenshot-format-quality-20261225.md)
+ - [Pulonia 任务系统设计总览与开发计划](automation-system.md)
+ - [BetterGI 多实例命名管道协议](multi-instance-ipc.md)
+ - [BGI 统一作业注册表与槲寄生调度接管 · 总计划](unified-job-registry-master-plan.md)
+diff --git a/Docs/design/notification-screenshot-format-quality-20261225.md b/Docs/design/notification-screenshot-format-quality-20261225.md
+new file mode 100644
+index 000000000..0d97aac7a
+--- /dev/null
++++ b/Docs/design/notification-screenshot-format-quality-20261225.md
+@@ -0,0 +1,216 @@
++# 通知截图格式与质量压缩功能方案
++
++日期：2026-12-25。状态：需求与设计文档，待实施；本文不代表功能已经实现或验证。
++
++适用项目：BetterGI 当前源码仓库。
++
++核对基线：分支 `LCB-68.0-LCB23.3-NBGI-fix19-DF4.8`，提交 `c1c80d99bbbae98f56985107bd1953fa6c25c3a8`。
++
++## 1. 目标与范围
++
++通知设置增加“通知截图图片模式”和“通知截图图片质量”两项。图片模式提供 JPEG、PNG，默认 JPEG；JPEG 质量默认 70，可在 1–100 之间调整。质量压缩通过图片编码减少体积，不改变输入图片的宽度、高度、裁剪区域或宽高比。
++
++本次仅形成文档。后续实施范围限于通知配置、设置页、通知图片编码及直接发送调用点，不涉及游戏识别图像、截图来源、远程桌面预览、助手或服务端改造。
++
++与 DF4.8 的关系：保留既有分辨率缩放能力，并将其与质量编码明确区分。新增质量选项本身不触发缩放；“保持原始分辨率 + JPEG + 质量 70”作为新配置的默认组合。用户单独选择旧分辨率缩放时，尺寸变化来自该独立选项，不属于“仅质量压缩”。
++
++## 2. 参考依据与现状
++
++参考资料：[auto-bgi 通知截图与图片压缩实现参考](../../../auto-bgi/通知截图与图片压缩实现参考.md)，原文件位于 `D:/GitHub/bcmdy/auto-bgi/通知截图与图片压缩实现参考.md`。
++
++参考实现直接将捕获的图片以 JPEG、质量 70 编码，各渠道发送编码后的字节，没有通知截图缩放。本文借鉴“一次编码、原尺寸、质量可配置”的思路，不照搬其桌面抓屏、固定临时文件、去重锁或通知协议。
++
++参考文档的 1920×1080 样本为 JPEG 约 265 KiB、对应 PNG 约 1.79 MiB，仅能说明这一样本的差异；这是参考文档记录的数据，本次没有重新测量，不能据此承诺 BetterGI 截图的固定大小或压缩比例。
++
++### 2.1 当前公共链路
++
++| 位置 | 已核对的行为 |
++| --- | --- |
++| [NotificationConfig.cs](../../BetterGenshinImpact/Service/Notification/NotificationConfig.cs) | `IncludeScreenShot` 默认开启；`ScreenshotSize` 默认 `Width1280`。尚无全局图片模式、JPEG 质量设置。 |
++| [NotificationScreenshotCompressor.cs](../../BetterGenshinImpact/Service/Notification/NotificationScreenshotCompressor.cs) | DF4.8 按 16:9 目标框等比缩小，不放大；通过 `Resize` 修改图片尺寸，不控制编码格式或质量。`None` 才保持原尺寸。 |
++| [NotificationService.cs](../../BetterGenshinImpact/Service/Notification/NotificationService.cs) | 普通通知和测试通知均调用 `CompressScreenshotIfNeeded`；普通通知可自动补充截图，也可使用调用方提供的图片。 |
++| [BaseNotificationData.cs](../../BetterGenshinImpact/Service/Notification/Model/BaseNotificationData.cs) | `Screenshot` 是 `Image<Rgb24>`，属于像素图像，尚没有固定文件格式；其 JSON 转换器另行编码。 |
++| [NotificationSettingsPage.xaml](../../BetterGenshinImpact/View/Pages/NotificationSettingsPage.xaml) | 已有“通知时包含截图”和“通知截图压缩分辨率”；关闭自动截图时禁用分辨率选择。 |
++| [AllConfig.cs](../../BetterGenshinImpact/Core/Config/AllConfig.cs) | `ScreenshotSize` 改动不重建通知器，每次发送读取；配置保存使用既有变更跟踪。 |
++
++因此，“现有通知截图都是 PNG”不适用于全部渠道。当前格式在渠道编码阶段才确定：
++
++| 当前格式 | 渠道及直接入口 |
++| --- | --- |
++| PNG | [TelegramNotifier.cs](../../BetterGenshinImpact/Service/Notifier/TelegramNotifier.cs)、[FeishuNotifier.cs](../../BetterGenshinImpact/Service/Notifier/FeishuNotifier.cs)、[OneBotNotifier.cs](../../BetterGenshinImpact/Service/Notifier/OneBotNotifier.cs)、[WindowsUwpNotifier.cs](../../BetterGenshinImpact/Service/Notifier/WindowsUwpNotifier.cs)。 |
++| JPEG | [WorkWeixinNotifier.cs](../../BetterGenshinImpact/Service/Notifier/WorkWeixinNotifier.cs)、[EmailNotifier.cs](../../BetterGenshinImpact/Service/Notifier/EmailNotifier.cs)、[WebhookNotifier.cs](../../BetterGenshinImpact/Service/Notifier/WebhookNotifier.cs)、[QqNotifier.cs](../../BetterGenshinImpact/Service/Notifier/QqNotifier.cs)、[WechatClawbotNotifier.cs](../../BetterGenshinImpact/Service/Notifier/WechatClawbotNotifier.cs)。目前没有统一可调质量。 |
++| JPEG（JSON/base64） | [ImageToBase64Converter.cs](../../BetterGenshinImpact/Service/Notification/Converter/ImageToBase64Converter.cs)，被 `BaseNotificationData.Screenshot` 和 WebSocket 通知使用。 |
++| 可选 PNG/JPEG/WebP | [DiscordWebhookNotifier.cs](../../BetterGenshinImpact/Service/Notifier/DiscordWebhookNotifier.cs)、[DiscordBotNotifier.cs](../../BetterGenshinImpact/Service/Notifier/DiscordBotNotifier.cs)；独立配置 `DiscordWebhookImageEncoder` 默认 `Jpeg`。 |
++
++Telegram 另有独立兜底：先编码 PNG，超过源码中的 `MaxPhotoSize = 10 * 1024 * 1024` 阈值后改用质量 85 的 JPEG，仍超限则反复缩至副本尺寸的 80%。实施“仅质量压缩”时也必须调整该路径，否则即使关闭 DF4.8 缩放，仍可能改变输出尺寸。此处阈值是当前源码事实，不代表已核实平台最新限制。
++
++## 3. 用户操作与设置
++
++沿用现有通知设置页、控件和布局，将新选项放在“通知时包含截图”下方，与已有分辨率选项相邻。
++
++| 设置 | 控件与取值 | 默认值 | 说明文案 |
++| --- | --- | --- | --- |
++| 通知截图图片模式 | 下拉框：`JPEG（推荐）`、`PNG（无损）` | JPEG | “JPEG 可通过调整质量减小图片体积；PNG 保留无损图像。” |
++| 通知截图图片质量 | 整数滑块，步长 1，显示当前值；范围 1–100 | 70 | “仅适用于 JPEG。数值越低，通常体积越小、细节越少；保持图片分辨率。” |
++| 通知截图分辨率 | 复用 DF4.8 下拉框与全部分辨率档位；将“原图”项显示为“保持原始分辨率” | 新配置：保持原始分辨率 | “单独控制尺寸缩放；选择保持原始分辨率时，只按图片模式和质量编码。” |
++
++交互规则：
++
++- JPEG 模式启用质量滑块；PNG 模式禁用质量滑块，并显示“PNG 为无损格式，不使用 JPEG 质量设置”。切回 JPEG 恢复此前质量值。
++- “通知时包含截图”关闭时，新增控件与分辨率控件一样禁用，保留当前设置；不因切换开关重置配置。
++- 保留现有开关对自动补充截图的语义。本次不改变调用方主动提供截图的既有处理规则。
++- 沿用现有保存机制；用户调整后，下一次发送及“测试通知”读取新设置，不增加确认弹窗或额外保存步骤。
++- 质量数值是编码器参数，不是“保留百分比”或“压缩率”。JPEG 质量 100 仍不能标注为无损。
++- 全部新 UI 文案使用现有 `{i18n:T 简体原文}` / `I18nService`，翻译进入 `User/I18n/{lang}.json`；不新增游戏识别文本或 `.resx`。
++
++## 4. 配置与升级兼容
++
++以下是拟新增字段，不表示当前配置已包含这些字段：
++
++| 字段 | 类型 | 默认与校验 |
++| --- | --- | --- |
++| `ScreenshotFormat` | 通知专用枚举 `NotificationScreenshotFormat`：`Jpeg`、`Png` | 默认 `Jpeg`；未知枚举回到 `Jpeg`，不能因未知值阻断通知。 |
++| `ScreenshotJpegQuality` | 整数 | 默认 70；有效范围 1–100；越界整数限制到边界，缺失字段使用 70。 |
++| `ScreenshotSize` | 保留现有枚举和全部值 | 新配置与缺失字段默认 `None`；已保存的合法值保留。 |
++
++配置示意，沿用项目既有序列化约定；此处用枚举数字表示：
++
++```json
++{
++  "IncludeScreenShot": true,
++  "ScreenshotFormat": 0,
++  "ScreenshotJpegQuality": 70,
++  "ScreenshotSize": 0
++}
++```
++
++拟定枚举值：`Jpeg = 0`、`Png = 1`；`ScreenshotSize = 0` 已表示 `None`。
++
++升级规则：
++
++1. 缺少新增字段的旧配置获得 JPEG、质量 70，所有原有通知渠道、凭据、订阅和其他配置保留。
++2. 已保存 `ScreenshotSize = Width1280` 等值时，不自动清空或覆盖。旧版本保存的默认值与用户主动选择的值无法可靠区分，不应猜测来源。
++3. 因此，升级后保留旧缩放值的用户仍会得到缩放图片。要使用“仅质量压缩”，将独立分辨率选项设为“保持原始分辨率”；不能宣称仅新增质量字段就让所有旧配置保持原尺寸。
++4. 新质量和图片模式在发送开始时读取一次，形成该次通知的配置快照；发送过程中调整设置影响下一次通知，不能使同一通知的不同渠道采用前后不同的全局设置。
++5. 新字段沿用 `ScreenshotSize` 的处理方式：参与既有配置持久化，但不因调整质量或全局模式而重建通知器。
++
++### 4.1 Discord 既有独立格式
++
++为保留已有 WebP 能力，Discord 原格式下拉框增加“跟随通知截图图片模式”，新配置及缺失旧字段时默认跟随。已有明确 PNG/JPEG/WebP 值保留并回显为渠道设置，不能静默覆盖。
++
++优先级明确为：Discord 已保存或用户选择的独立格式优先；“跟随”使用全局格式。选用 JPEG 时统一使用 `ScreenshotJpegQuality`；显式 WebP 保持既有编码行为，不在本次新增 WebP 质量功能。原格式控件补充“独立选择将覆盖全局图片模式”的说明。
++
++因此，全局设置覆盖所有跟随它的图片渠道；Discord 显式格式是有界面的保留例外，不能继续让旧字段在用户不知情时覆盖全局设置。实施时须同时核对 Discord Bot 与 Webhook。
++
++## 5. 图片处理设计
++
++### 5.1 编码与分辨率分离
++
++默认链路：
++
++```text
++获取或接收原始截图
++  → 读取本次通知配置
++  → 分辨率为“保持原始分辨率”：直接保留原图宽高
++  → 按 JPEG/PNG 与质量编码
++  → 将相同编码结果交给各通知渠道
++  → 发送完成后按既有规则释放资源
++```
++
++若用户明确选择旧分辨率档位，则保留独立 DF4.8 缩放步骤，再编码。质量编码函数自身不得调用 `Resize`、`Crop`、`Pad` 或其他改变尺寸的方法。
++
++“保持原尺寸”比较的是编码输入图片与解码输出图片的像素宽高，包含普通游戏截图、调用方自带图片及一条龙汇总拼图。不把图片强制转换为 16:9，也不重新捕获整张桌面或更改 DPI 配置。
++
++### 5.2 复用现有 ImageSharp
++
++现有 `Image<Rgb24>` 可以直接编码，建议继续使用项目已使用的 SixLabors.ImageSharp，不新增图片库或 `System.Drawing` 抓屏流程。
++
++JPEG 拟使用：
++
++```csharp
++new JpegEncoder
++{
++    Quality = normalizedQuality,
++    ColorType = JpegEncodingColor.YCbCrRatio420
++}
++```
++
++这只是编码参数示意，不是本次提交的产品实现。API 名称和质量范围已核对本机 ImageSharp 3.1.6、3.1.7 的 XML API 文档；实施时仍应以项目实际解析的依赖版本为准。
++
++4:2:0 会减少色度信息，属于 JPEG 有损编码，不改变输出图片的像素宽高；不将其暴露为额外用户设置。JPEG 70 是本方案默认值，不能依赖编码器自己的默认质量。
++
++PNG 使用无损编码，不应用 JPEG 质量值，也不通过调色板量化或降低颜色深度模拟“质量压缩”。PNG 编码器的压缩级别属于另一种参数，本次不增加该选项。
++
++### 5.3 共享结果与并发
++
++建议在通知内部准备编码结果，包含图片字节、格式、扩展名和 MIME；由单次通知持有，不落入用户配置或对外新增 JSON 字段。
++
++- 同一通知使用相同格式和质量的渠道共用一次编码；Discord 显式不同格式时，最多按实际需要的格式各编码一次。
++- 各渠道以共享字节创建各自的流和请求内容，不能共享可变流位置，也不能在发送阶段修改公共图片。
++- 原图直接编码，不先保存 PNG 再解码为 JPEG，不对已经有损编码的结果重复解码压缩。
++- 复用既有 `NotificationService` 的图片释放和通知管理器在途发送机制；内存结果随本次发送结束释放。
++- Windows 原生通知仍使用其现有独立临时文件方式，只需让扩展名及内容匹配实际格式；不照搬固定 `jt.jpg` 文件。
++
++## 6. 各渠道接入与超限
++
++| 渠道类型 | 后续适配要求 |
++| --- | --- |
++| Telegram、飞书、邮件、Discord 等上传 | 使用实际编码字节，文件名与图片 MIME 一致。`JPEG → .jpg / image/jpeg`，`PNG → .png / image/png`。保留各自协议字段和鉴权方式。 |
++| 企业微信、OneBot | base64 从最终字节生成；MD5 等校验也基于同一字节，不能保留 PNG 编码或对另一份图片计算校验。 |
++| Webhook、WebSocket | base64 使用该次通知的编码结果。保留原有字段名称、大小写、结构及 base64 字符串形态，不新增 data URI 前缀或修改接收端协议。 |
++| QQ、微信 Clawbot CDN | 发送最终字节，保留上传协议既有的 `application/octet-stream`；有文件名的地方随格式更新。不能一律改为图片 MIME。 |
++| Windows 原生通知 | 图片文件内容、后缀与 Toast 引用一致。 |
++| 不发送截图的通知渠道 | 保持现有文本通知行为，不为了统一图片模式增加上传或外部存储。 |
++
++`ImageToBase64Converter` 当前自行编码 JPEG。后续必须连同 WebSocket 序列化入口纳入同一次编码结果，避免用户选 PNG 后 JSON 通知仍为 JPEG，或用户质量设置未生效。可以使用通知专用序列化适配复用结果；不得因此更改其他图像序列化场景。
++
++超限和失败规则：
++
++- 不为满足渠道大小限制而自动降低分辨率、裁剪或改换用户选择的格式。Telegram 现有超限缩放循环在新链路中必须移除或绕开，不能继续作为隐式兜底。
++- 本次也不增加自动逐级降低质量、目标 KiB、自动换格式或无限重试。按用户配置编码；确实超限时，沿用渠道失败反馈，给出具体原因，并提示可降低 JPEG 质量。
++- 图片步骤失败时，能独立发送的文本仍应发送；单个渠道失败不阻断其他渠道。通知测试不能把图片失败显示为成功，日志区分文本送达与图片未送达。
++- 不把平台最终显示尺寸作为编码尺寸的唯一证据。验收检查上传前字节解码后的宽高；平台可能自行处理媒体，项目不承诺控制接收端行为。
++
++## 7. 后续最小实施位置
++
++| 文件或目录 | 必要职责 |
++| --- | --- |
++| `Service/Notification/NotificationConfig.cs` | 新字段、默认值、归一化；保留既有配置。 |
++| `View/Pages/NotificationSettingsPage.xaml` 及对应 ViewModel | 模式下拉、质量滑块、可用状态、分辨率说明；Discord 跟随模式。 |
++| `Core/Config/AllConfig.cs` | 新字段保存并由发送端实时读取，避免无谓重建通知器。 |
++| `Service/Notification/NotificationService.cs` | 普通与测试通知共用配置快照和编码准备；分辨率缩放与质量编码分离。 |
++| `Service/Notification/NotificationScreenshotCompressor.cs` | 保留旧缩放能力；新配置默认原尺寸，不能把质量参数塞进缩放计算。 |
++| 通知内部编码辅助类与 `Model/BaseNotificationData.cs` | 持有并复用本次通知的编码结果，内部字段不参与对外 JSON。 |
++| `Service/Notifier/*Notifier.cs` 直接图片调用点 | 消费最终字节，适配文件名、MIME、base64、MD5；处理 Telegram 超限路径。 |
++| `Converter/ImageToBase64Converter.cs` 及 WebSocket 序列化入口 | 统一通知编码结果，保持现有对外 JSON 形态。 |
++| `User/I18n/{lang}.json` | 新增与调整的 UI 文案翻译。 |
++| `Test/BetterGenshinImpact.UnitTest/ServiceTests/NotificationTests/` | 后续按影响增加编码、配置、请求内容与边界验证；保留旧缩放用例。 |
++
++上述为未来实施定位，本次不修改这些产品文件，不修改补丁文件，不构建或运行游戏。
++
++## 8. 后续验收标准
++
++以下均为待实施验收项，本次没有执行产品行为验收。
++
++| 场景 | 应验证的结果 |
++| --- | --- |
++| 全新配置、旧配置缺少新增字段 | JPEG、质量 70；全新配置及缺失分辨率字段保持原尺寸。 |
++| 旧配置已保存分辨率或 Discord 独立格式 | 合法值保留并准确回显；无静默覆盖，旧缩放与渠道格式例外可见。 |
++| JPEG 质量 1、70、100 | 每个值进入实际编码器；JPEG 可解码，宽高与编码输入一致；100 不标为无损。 |
++| 1920×1080、3840×2160、非 16:9、小图、汇总拼图 | 选择保持原尺寸时，编码和全部上传前字节的解码宽高完全一致，无放大或缩小。 |
++| 同一原始复杂截图质量 50、70、90 | 分别从同一原图编码，记录大小，检查 JPEG 质量参数与可辨识细节；不使用已经压缩的图片重编码比较，不要求固定压缩比。 |
++| JPEG / PNG 切换 | 字节格式、后缀、MIME 同步；PNG 不使用质量值，切回 JPEG 恢复原质量；PNG 解码像素保持一致。 |
++| 已经使用 JPEG 的渠道 | 新质量实际生效；不只修复原先 PNG 的渠道。 |
++| Webhook / WebSocket | base64 解码格式与设置一致；字段与结构兼容现有接收端。 |
++| Telegram 超限 | 保持原尺寸、所选格式和质量；具体失败可见，不循环缩小，不显示图片发送成功。 |
++| Discord Bot / Webhook | 跟随全局时格式一致；显式格式保留；JPEG 使用统一质量，旧 WebP 仍可使用。 |
++| 多渠道并发、连续通知、发送中更改设置 | 同一配置结果复用、各自流独立，无字节覆盖或资源提前释放；下一条通知使用新配置。 |
++| 无截图、自动截图关闭、图片编码或单渠道失败 | 文本路径正常；失败有具体反馈；不影响其他独立渠道，不改变已有截图来源和开关语义。 |
++| UI 与配置保存 | 默认值、启用/禁用、重启回显、切换模式后的质量保留均正确，操作沿用原设置页。 |
++| DF4.8 独立分辨率缩放 | 原档位继续可用；只有明确选择档位才进行对应缩放；质量选项本身不参与尺寸计算。 |
++
++完成条件是设置、编码、上传内容与实际通知入口一致；仅编译通过或单独生成 JPEG 文件不代表所有渠道完成。
++
++## 9. 本次交付状态
++
++本次完成参考资料阅读、当前源码只读核对和功能方案编写。未修改通知配置、UI、编码器、渠道代码或运行数据，未实施产品功能，也未声称通知发送或压缩效果已经验证。
 diff --git "a/Docs/\344\274\240\351\200\201\345\211\215\347\255\211\345\276\205\346\227\266\351\227\264\344\277\256\346\224\271\346\226\207\346\241\243.md" "b/Docs/\344\274\240\351\200\201\345\211\215\347\255\211\345\276\205\346\227\266\351\227\264\344\277\256\346\224\271\346\226\207\346\241\243.md"
 new file mode 100644
 index 000000000..4f745a863
@@ -2157,9 +3603,29 @@ index 39d599451..e3c2e8e53 100644
      [Fact]
      public async Task RestartDeclined_KeepsOriginalTimeoutWindow()
      {
+diff --git a/Test/BetterGenshinImpact.UnitTest/ServiceTests/NotificationTests/FeishuNotifierTests.cs b/Test/BetterGenshinImpact.UnitTest/ServiceTests/NotificationTests/FeishuNotifierTests.cs
+index cae38f4ce..e91674c5e 100644
+--- a/Test/BetterGenshinImpact.UnitTest/ServiceTests/NotificationTests/FeishuNotifierTests.cs
++++ b/Test/BetterGenshinImpact.UnitTest/ServiceTests/NotificationTests/FeishuNotifierTests.cs
+@@ -4,6 +4,7 @@ using System.Text;
+ using System.Text.Json;
+ using BetterGenshinImpact.Service.Notification.Model;
+ using BetterGenshinImpact.Service.Notification.Model.Enum;
++using BetterGenshinImpact.Service.Notification;
+ using BetterGenshinImpact.Service.Notifier;
+ using BetterGenshinImpact.Service.Notifier.Exception;
+ using SixLabors.ImageSharp;
+@@ -66,6 +67,7 @@ public class FeishuNotifierTests
+             Message = "任务失败",
+             Screenshot = screenshot
+         };
++        await NotificationService.PrepareScreenshotForTestingAsync(content);
+ 
+         await notifier.SendAsync(content);
+         await notifier.SendAsync(content);
 diff --git a/Test/BetterGenshinImpact.UnitTest/ServiceTests/NotificationTests/NotificationScreenshotCompressorTests.cs b/Test/BetterGenshinImpact.UnitTest/ServiceTests/NotificationTests/NotificationScreenshotCompressorTests.cs
 new file mode 100644
-index 000000000..504f0b9fc
+index 000000000..1cd511bfe
 --- /dev/null
 +++ b/Test/BetterGenshinImpact.UnitTest/ServiceTests/NotificationTests/NotificationScreenshotCompressorTests.cs
 @@ -0,0 +1,115 @@
@@ -2172,10 +3638,10 @@ index 000000000..504f0b9fc
 +public class NotificationScreenshotCompressorTests
 +{
 +    [Fact]
-+    public void DefaultSize_Is1280x720()
++    public void DefaultSize_KeepsOriginalResolution()
 +    {
-+        Assert.Equal(NotificationScreenshotSize.Width1280, NotificationScreenshotCompressor.DefaultSize);
-+        Assert.Equal((1280, 720), NotificationScreenshotCompressor.GetTargetSize(NotificationScreenshotCompressor.DefaultSize));
++        Assert.Equal(NotificationScreenshotSize.None, NotificationScreenshotCompressor.DefaultSize);
++        Assert.Null(NotificationScreenshotCompressor.GetTargetSize(NotificationScreenshotCompressor.DefaultSize));
 +    }
 +
 +    [Theory]
@@ -2265,19 +3731,341 @@ index 000000000..504f0b9fc
 +    }
 +
 +    [Fact]
-+    public void NotificationConfig_DefaultsTo1280()
++    public void NotificationConfig_DefaultsToOriginalResolution()
 +    {
 +        var config = new NotificationConfig();
-+        Assert.Equal(NotificationScreenshotSize.Width1280, config.ScreenshotSize);
++        Assert.Equal(NotificationScreenshotSize.None, config.ScreenshotSize);
 +    }
 +
 +    [Fact]
 +    public void NotificationConfig_UnknownSize_FallsBackToDefault()
 +    {
 +        var config = new NotificationConfig { ScreenshotSize = (NotificationScreenshotSize)9999 };
-+        Assert.Equal(NotificationScreenshotSize.Width1280, config.ScreenshotSize);
++        Assert.Equal(NotificationScreenshotSize.None, config.ScreenshotSize);
 +    }
 +}
+diff --git a/Test/BetterGenshinImpact.UnitTest/ServiceTests/NotificationTests/NotificationScreenshotEncoderTests.cs b/Test/BetterGenshinImpact.UnitTest/ServiceTests/NotificationTests/NotificationScreenshotEncoderTests.cs
+new file mode 100644
+index 000000000..d376b8b09
+--- /dev/null
++++ b/Test/BetterGenshinImpact.UnitTest/ServiceTests/NotificationTests/NotificationScreenshotEncoderTests.cs
+@@ -0,0 +1,171 @@
++using System.Text.Json;
++using System.Text.Json.Serialization;
++using BetterGenshinImpact.Service.Notification;
++using BetterGenshinImpact.Service.Notification.Model;
++using BetterGenshinImpact.Service.Notification.Model.Enum;
++using BetterGenshinImpact.Service.Notifier;
++using SixLabors.ImageSharp;
++using SixLabors.ImageSharp.PixelFormats;
++
++namespace BetterGenshinImpact.UnitTest.ServiceTests.NotificationTests;
++
++/// <summary>
++/// 通知截图格式、质量与尺寸保持的行为验证。
++/// </summary>
++public class NotificationScreenshotEncoderTests
++{
++    [Fact]
++    public void Config_Defaults_AreJpegQuality70AndOriginalResolution()
++    {
++        var config = new NotificationConfig();
++        Assert.Equal(NotificationScreenshotFormat.Jpeg, config.ScreenshotFormat);
++        Assert.Equal(70, config.ScreenshotJpegQuality);
++        Assert.Equal(NotificationScreenshotSize.None, config.ScreenshotSize);
++        Assert.Equal(DiscordImageFormatNames.FollowGlobal, config.DiscordWebhookImageEncoder);
++    }
++
++    [Fact]
++    public void Config_NormalizesUnknownFormatAndOutOfRangeQuality()
++    {
++        var config = new NotificationConfig
++        {
++            ScreenshotFormat = (NotificationScreenshotFormat)99,
++            ScreenshotJpegQuality = 500
++        };
++        Assert.Equal(NotificationScreenshotFormat.Jpeg, config.ScreenshotFormat);
++        Assert.Equal(100, config.ScreenshotJpegQuality);
++
++        config.ScreenshotJpegQuality = -10;
++        Assert.Equal(1, config.ScreenshotJpegQuality);
++    }
++
++    [Fact]
++    public void Config_DeserializesLegacyJsonWithoutNewFields()
++    {
++        var config = JsonSerializer.Deserialize<NotificationConfig>(
++            "{\"IncludeScreenShot\":true,\"ScreenshotSize\":1280,\"FeishuWebhookUrl\":\"https://example.test\"}");
++        Assert.NotNull(config);
++        Assert.Equal(NotificationScreenshotFormat.Jpeg, config.ScreenshotFormat);
++        Assert.Equal(70, config.ScreenshotJpegQuality);
++        // 旧配置已保存的合法分辨率保留，不静默覆盖
++        Assert.Equal(NotificationScreenshotSize.Width1280, config.ScreenshotSize);
++        Assert.Equal("https://example.test", config.FeishuWebhookUrl);
++    }
++
++    [Theory]
++    [InlineData(1)]
++    [InlineData(70)]
++    [InlineData(100)]
++    public void Encode_Jpeg_UsesQualityAndPreservesDimensions(int quality)
++    {
++        using var image = CreateComplexImage(517, 293);
++        var options = new NotificationScreenshotEncodingOptions(NotificationScreenshotFormat.Jpeg, quality);
++
++        var encoded = NotificationScreenshotEncoder.Encode(image, options);
++
++        Assert.Equal("JPEG", Image.DetectFormat(encoded.Bytes).Name);
++        Assert.Equal("jpg", encoded.Extension);
++        Assert.Equal("image/jpeg", encoded.MimeType);
++        Assert.Equal("screenshot.jpg", encoded.FileName);
++        using var decoded = Image.Load<Rgb24>(encoded.Bytes);
++        Assert.Equal(517, decoded.Width);
++        Assert.Equal(293, decoded.Height);
++    }
++
++    [Fact]
++    public void Encode_JpegQualityAffectsSizeWithoutChangingDimensions()
++    {
++        using var image = CreateComplexImage(640, 360);
++        var low = NotificationScreenshotEncoder.Encode(image,
++            new NotificationScreenshotEncodingOptions(NotificationScreenshotFormat.Jpeg, 50));
++        var high = NotificationScreenshotEncoder.Encode(image,
++            new NotificationScreenshotEncodingOptions(NotificationScreenshotFormat.Jpeg, 90));
++
++        Assert.True(low.Bytes.Length < high.Bytes.Length);
++        using var lowImage = Image.Load<Rgb24>(low.Bytes);
++        using var highImage = Image.Load<Rgb24>(high.Bytes);
++        Assert.Equal((640, 360), (lowImage.Width, lowImage.Height));
++        Assert.Equal((640, 360), (highImage.Width, highImage.Height));
++    }
++
++    [Theory]
++    [InlineData(1920, 1080)]
++    [InlineData(3840, 2160)]
++    [InlineData(1234, 567)]
++    [InlineData(16, 9)]
++    public void Encode_Png_IsLosslessAndPreservesDimensions(int width, int height)
++    {
++        using var image = CreateComplexImage(width, height);
++        var encoded = NotificationScreenshotEncoder.Encode(image,
++            new NotificationScreenshotEncodingOptions(NotificationScreenshotFormat.Png, 1));
++
++        Assert.Equal("PNG", Image.DetectFormat(encoded.Bytes).Name);
++        Assert.Equal("png", encoded.Extension);
++        Assert.Equal("image/png", encoded.MimeType);
++        using var decoded = Image.Load<Rgb24>(encoded.Bytes);
++        Assert.Equal(width, decoded.Width);
++        Assert.Equal(height, decoded.Height);
++        Assert.Equal(image[0, 0], decoded[0, 0]);
++    }
++
++    [Fact]
++    public async Task BaseNotificationData_JsonUsesSharedEncodedBytes()
++    {
++        using var image = new Image<Rgb24>(32, 24, new Rgb24(12, 34, 56));
++        var data = new BaseNotificationData
++        {
++            Event = NotificationEvent.Test.Code,
++            Result = NotificationEventResult.Success,
++            Screenshot = image
++        };
++        await NotificationService.PrepareScreenshotForTestingAsync(
++            data,
++            new NotificationScreenshotEncodingOptions(NotificationScreenshotFormat.Png, 70));
++
++        var json = JsonSerializer.Serialize(data, new JsonSerializerOptions
++        {
++            PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower
++        });
++        using var doc = JsonDocument.Parse(json);
++        var base64 = doc.RootElement.GetProperty("screenshot").GetString();
++        Assert.Equal(data.EncodedScreenshot!.ToBase64(), base64);
++        Assert.Equal("PNG", Image.DetectFormat(Convert.FromBase64String(base64!)).Name);
++        Assert.False(doc.RootElement.TryGetProperty("encoded_screenshot", out _));
++        Assert.False(doc.RootElement.TryGetProperty("screenshot_base64", out _));
++    }
++
++    [Fact]
++    public async Task ResolveForChannelAsync_DiscordFollowsGlobalOrKeepsExplicitFormat()
++    {
++        using var image = CreateComplexImage(128, 72);
++        var data = new BaseNotificationData { Screenshot = image };
++        await NotificationService.PrepareScreenshotForTestingAsync(
++            data,
++            new NotificationScreenshotEncodingOptions(NotificationScreenshotFormat.Jpeg, 42));
++
++        var follow = await NotificationScreenshotEncoder.ResolveForChannelAsync(
++            data, DiscordImageFormatNames.FollowGlobal);
++        Assert.Same(data.EncodedScreenshot, follow);
++
++        var explicitPng = await NotificationScreenshotEncoder.ResolveForChannelAsync(
++            data, nameof(DiscordWebhookNotifier.ImageEncoderEnum.Png));
++        Assert.Equal("PNG", Image.DetectFormat(explicitPng!.Bytes).Name);
++        Assert.Equal("screenshot.png", explicitPng.FileName);
++
++        var explicitWebp = await NotificationScreenshotEncoder.ResolveForChannelAsync(
++            data, nameof(DiscordWebhookNotifier.ImageEncoderEnum.WebP));
++        Assert.Equal("Webp", Image.DetectFormat(explicitWebp!.Bytes).Name);
++        Assert.Equal("image/webp", explicitWebp.MimeType);
++
++        var explicitJpeg = await NotificationScreenshotEncoder.ResolveForChannelAsync(
++            data, nameof(DiscordWebhookNotifier.ImageEncoderEnum.Jpeg));
++        Assert.Same(data.EncodedScreenshot, explicitJpeg);
++    }
++
++    private static Image<Rgb24> CreateComplexImage(int width, int height)
++    {
++        var pixels = new byte[width * height * 3];
++        new Random(20261225).NextBytes(pixels);
++        return Image.LoadPixelData<Rgb24>(pixels, width, height);
++    }
++}
+diff --git a/Test/BetterGenshinImpact.UnitTest/ServiceTests/NotificationTests/TelegramNotifierTests.cs b/Test/BetterGenshinImpact.UnitTest/ServiceTests/NotificationTests/TelegramNotifierTests.cs
+index 9fdad36d1..fc3eae574 100644
+--- a/Test/BetterGenshinImpact.UnitTest/ServiceTests/NotificationTests/TelegramNotifierTests.cs
++++ b/Test/BetterGenshinImpact.UnitTest/ServiceTests/NotificationTests/TelegramNotifierTests.cs
+@@ -3,6 +3,7 @@ using System.Net.Http;
+ using System.Text;
+ using System.Text.Json;
+ using BetterGenshinImpact.Service.Notification.Model;
++using BetterGenshinImpact.Service.Notification;
+ using BetterGenshinImpact.Service.Notifier;
+ using BetterGenshinImpact.Service.Notifier.Exception;
+ using SixLabors.ImageSharp;
+@@ -16,61 +17,85 @@ namespace BetterGenshinImpact.UnitTest.ServiceTests.NotificationTests;
+ public class TelegramNotifierTests
+ {
+     /// <summary>
+-    /// 高分辨率、高熵截图的 PNG 超限后，应上传符合 sendPhoto 大小限制的图片。
++    /// 高分辨率、高熵 JPEG 超过 Telegram 限制时，直接报告超限失败，不缩小尺寸或换格式。
+     /// </summary>
+     [Theory]
+     [InlineData(3840, 2160)]
+     [InlineData(6000, 4000)]
+-    public async Task SendAsync_OversizedScreenshot_UploadsPhotoWithinLimit(int width, int height)
++    public async Task SendAsync_OversizedScreenshot_ReportsLimitWithoutResizing(int width, int height)
+     {
+         using var screenshot = CreateNoiseImage(width, height);
+-        using var originalPng = new MemoryStream();
+-        await screenshot.SaveAsPngAsync(originalPng);
+-        Assert.True(originalPng.Length > 10 * 1024 * 1024);
+-        var originalPixel = screenshot[0, 0];
+         using var handler = new RecordingHandler();
+         using var client = new HttpClient(handler);
+         using var notifier = new TelegramNotifier(client, "test-token", "test-chat");
+-
+-        await notifier.SendAsync(new BaseNotificationData { Message = "截图通知", Screenshot = screenshot });
+-
+-        var request = Assert.Single(handler.Requests);
+-        Assert.Equal("/bottest-token/sendPhoto", request.Path);
+-        Assert.Equal("test-chat", request.ChatId);
+-        Assert.Equal("截图通知", request.Caption);
+-        Assert.InRange(request.Photo!.Length, 1, 10 * 1024 * 1024);
+-        Assert.Equal("JPEG", Image.DetectFormat(request.Photo).Name);
+-        Assert.Equal("image.jpg", request.FileName);
+-        using var uploaded = Image.Load<Rgb24>(request.Photo);
+-        Assert.True(uploaded.Width <= width && uploaded.Height <= height);
++        var content = new BaseNotificationData { Message = "截图通知", Screenshot = screenshot };
++        await NotificationService.PrepareScreenshotForTestingAsync(
++            content,
++            new NotificationScreenshotEncodingOptions(NotificationScreenshotFormat.Jpeg, 100));
++        Assert.True(content.EncodedScreenshot!.Bytes.Length > 10 * 1024 * 1024);
++
++        var ex = await Assert.ThrowsAsync<NotifierException>(() => notifier.SendAsync(content));
++        Assert.Contains("10 MiB", ex.Message);
++        Assert.Contains("降低 JPEG 质量", ex.Message);
++        Assert.Empty(handler.Requests);
+         Assert.Equal(width, screenshot.Width);
+         Assert.Equal(height, screenshot.Height);
+-        Assert.Equal(originalPixel, screenshot[0, 0]);
+     }
+ 
+     /// <summary>
+-    /// 未超限的截图继续使用无损 PNG，并保留原始像素和短文本 caption。
++    /// 选用 PNG 时使用共享 PNG 字节，保持原图宽高与像素。
+     /// </summary>
+     [Fact]
+-    public async Task SendAsync_SmallScreenshot_PreservesPngAndCaption()
++    public async Task SendAsync_PngEncoding_UploadsSharedPngBytes()
+     {
+         using var screenshot = new Image<Rgb24>(64, 32, new Rgb24(12, 34, 56));
+         using var handler = new RecordingHandler();
+         using var client = new HttpClient(handler);
+         using var notifier = new TelegramNotifier(client, "test-token", "test-chat");
++        var content = new BaseNotificationData { Message = "test", Screenshot = screenshot };
++        await NotificationService.PrepareScreenshotForTestingAsync(
++            content,
++            new NotificationScreenshotEncodingOptions(NotificationScreenshotFormat.Png, 1));
+ 
+-        await notifier.SendAsync(new BaseNotificationData { Message = "test", Screenshot = screenshot });
++        await notifier.SendAsync(content);
+ 
+         var request = Assert.Single(handler.Requests);
+         Assert.Equal("PNG", Image.DetectFormat(request.Photo!).Name);
+-        Assert.Equal("image.png", request.FileName);
+-        Assert.Equal("test", request.Caption);
++        Assert.Equal(content.EncodedScreenshot!.Bytes, request.Photo);
++        Assert.Equal("screenshot.png", request.FileName);
+         using var uploaded = Image.Load<Rgb24>(request.Photo!);
+         Assert.Equal(64, uploaded.Width);
+         Assert.Equal(32, uploaded.Height);
+         Assert.Equal(screenshot[0, 0], uploaded[0, 0]);
+     }
+ 
++    /// <summary>
++    /// 未超限的 JPEG 使用共享字节与质量设置，并保留原始宽高和短文本 caption。
++    /// </summary>
++    [Fact]
++    public async Task SendAsync_SmallScreenshot_PreservesEncodedJpegAndCaption()
++    {
++        using var screenshot = new Image<Rgb24>(64, 32, new Rgb24(12, 34, 56));
++        using var handler = new RecordingHandler();
++        using var client = new HttpClient(handler);
++        using var notifier = new TelegramNotifier(client, "test-token", "test-chat");
++        var content = new BaseNotificationData { Message = "test", Screenshot = screenshot };
++        await NotificationService.PrepareScreenshotForTestingAsync(
++            content,
++            new NotificationScreenshotEncodingOptions(NotificationScreenshotFormat.Jpeg, 50));
++
++        await notifier.SendAsync(content);
++
++        var request = Assert.Single(handler.Requests);
++        Assert.Equal("JPEG", Image.DetectFormat(request.Photo!).Name);
++        Assert.Equal(content.EncodedScreenshot!.Bytes, request.Photo);
++        Assert.Equal("screenshot.jpg", request.FileName);
++        Assert.Equal("test", request.Caption);
++        using var uploaded = Image.Load<Rgb24>(request.Photo!);
++        Assert.Equal(64, uploaded.Width);
++        Assert.Equal(32, uploaded.Height);
++    }
++
+     /// <summary>
+     /// 长文本应继续在图片之后单独发送，避免丢失正文或超过 caption 限制。
+     /// </summary>
+@@ -83,7 +108,9 @@ public class TelegramNotifierTests
+         using var client = new HttpClient(handler);
+         using var notifier = new TelegramNotifier(client, "test-token", "test-chat");
+ 
+-        await notifier.SendAsync(new BaseNotificationData { Message = message, Screenshot = screenshot });
++        var content = new BaseNotificationData { Message = message, Screenshot = screenshot };
++        await NotificationService.PrepareScreenshotForTestingAsync(content);
++        await notifier.SendAsync(content);
+ 
+         Assert.Equal(2, handler.Requests.Count);
+         Assert.Equal("/bottest-token/sendPhoto", handler.Requests[0].Path);
+@@ -121,8 +148,9 @@ public class TelegramNotifierTests
+         using var client = new HttpClient(handler);
+         using var notifier = new TelegramNotifier(client, "test-token", "test-chat");
+ 
+-        await Assert.ThrowsAsync<NotifierException>(() => notifier.SendAsync(
+-            new BaseNotificationData { Message = "test", Screenshot = screenshot }));
++        var content = new BaseNotificationData { Message = "test", Screenshot = screenshot };
++        await NotificationService.PrepareScreenshotForTestingAsync(content);
++        await Assert.ThrowsAsync<NotifierException>(() => notifier.SendAsync(content));
+ 
+         Assert.Single(handler.Requests);
+     }
 diff --git a/build-actions-local.ps1 b/build-actions-local.ps1
 new file mode 100644
 index 000000000..14cfec899
