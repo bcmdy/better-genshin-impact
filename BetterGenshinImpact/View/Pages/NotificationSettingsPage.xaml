@@ -91,12 +91,85 @@
                     <ui:TextBlock Grid.Row="0"
                                   Grid.Column="0"
                                   FontTypography="Body"
-                                  Text="{i18n:T 通知截图压缩分辨率}"
+                                  Text="{i18n:T 通知截图图片模式}"
                                   TextWrapping="Wrap" />
                     <ui:TextBlock Grid.Row="1"
                                   Grid.Column="0"
                                   Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
-                                  Text="{i18n:T 选择 16:9 目标分辨率缩小通知截图，超过目标才缩小；不压缩则保持原图}"
+                                  Text="{i18n:T JPEG 可通过调整质量减小图片体积；PNG 保留无损图像。}"
+                                  TextWrapping="Wrap" />
+                    <ComboBox Grid.Row="0"
+                              Grid.RowSpan="2"
+                              Grid.Column="1"
+                              MinWidth="160"
+                              Margin="0,0,36,0"
+                              VerticalAlignment="Center"
+                              IsEnabled="{Binding Config.NotificationConfig.IncludeScreenShot}"
+                              SelectedValue="{Binding Config.NotificationConfig.ScreenshotFormat, Mode=TwoWay}"
+                              SelectedValuePath="Tag">
+                        <ComboBoxItem Content="{i18n:T JPEG（推荐）}" Tag="{x:Static notification:NotificationScreenshotFormat.Jpeg}" />
+                        <ComboBoxItem Content="{i18n:T PNG（无损）}" Tag="{x:Static notification:NotificationScreenshotFormat.Png}" />
+                    </ComboBox>
+                </Grid>
+                <Grid Margin="16">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <ui:TextBlock Grid.Row="0"
+                                  Grid.Column="0"
+                                  FontTypography="Body"
+                                  Text="{i18n:T 通知截图图片质量}"
+                                  TextWrapping="Wrap" />
+                    <ui:TextBlock Grid.Row="1"
+                                  Grid.Column="0"
+                                  Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
+                                  Text="{Binding ScreenshotQualityHintText}"
+                                  TextWrapping="Wrap" />
+                    <StackPanel Grid.Row="0"
+                                Grid.RowSpan="2"
+                                Grid.Column="1"
+                                Margin="16,0,36,0"
+                                VerticalAlignment="Center"
+                                Orientation="Horizontal">
+                        <Slider Width="160"
+                                VerticalAlignment="Center"
+                                IsEnabled="{Binding IsScreenshotQualityEnabled}"
+                                IsSnapToTickEnabled="True"
+                                Maximum="100"
+                                Minimum="1"
+                                TickFrequency="1"
+                                Value="{Binding Config.NotificationConfig.ScreenshotJpegQuality, Mode=TwoWay}" />
+                        <TextBlock MinWidth="32"
+                                   Margin="12,0,0,0"
+                                   VerticalAlignment="Center"
+                                   FontFamily="Cascadia Mono, Consolas, Courier New, monospace"
+                                   FontSize="14"
+                                   Text="{Binding Config.NotificationConfig.ScreenshotJpegQuality}" />
+                    </StackPanel>
+                </Grid>
+                <Grid Margin="16">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <ui:TextBlock Grid.Row="0"
+                                  Grid.Column="0"
+                                  FontTypography="Body"
+                                  Text="{i18n:T 通知截图分辨率}"
+                                  TextWrapping="Wrap" />
+                    <ui:TextBlock Grid.Row="1"
+                                  Grid.Column="0"
+                                  Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
+                                  Text="{i18n:T 单独控制尺寸缩放；选择保持原始分辨率时，只按图片模式和质量编码}"
                                   TextWrapping="Wrap" />
                     <ComboBox Grid.Row="0"
                               Grid.RowSpan="2"
@@ -107,7 +180,7 @@
                               IsEnabled="{Binding Config.NotificationConfig.IncludeScreenShot}"
                               SelectedValue="{Binding Config.NotificationConfig.ScreenshotSize, Mode=TwoWay}"
                               SelectedValuePath="Tag">
-                        <ComboBoxItem Content="{i18n:T 不压缩（原图）}" Tag="{x:Static notification:NotificationScreenshotSize.None}" />
+                        <ComboBoxItem Content="{i18n:T 保持原始分辨率}" Tag="{x:Static notification:NotificationScreenshotSize.None}" />
                         <ComboBoxItem Content="1920 × 1080" Tag="{x:Static notification:NotificationScreenshotSize.Width1920}" />
                         <ComboBoxItem Content="1600 × 900" Tag="{x:Static notification:NotificationScreenshotSize.Width1600}" />
                         <ComboBoxItem Content="1280 × 720" Tag="{x:Static notification:NotificationScreenshotSize.Width1280}" />
@@ -2171,7 +2244,7 @@
                     <ui:TextBlock Grid.Row="1"
                                   Grid.Column="0"
                                   Foreground="{ui:ThemeResource TextFillColorTertiaryBrush}"
-                                  Text="{i18n:T PNG 无损，JPEG 快速压缩，WebP 档案小，按需选择}"
+                                  Text="{i18n:T 独立选择将覆盖全局图片模式；PNG 无损，JPEG 快速压缩，WebP 档案小，按需选择}"
                                   TextWrapping="Wrap" />
                     <ComboBox Grid.Row="0"
                               Grid.RowSpan="2"
@@ -2179,7 +2252,7 @@
                               Width="160"
                               Margin="0,0,36,0"
                               ItemsSource="{Binding DiscordImageEncoderNames}"
-                              SelectedItem="{Binding Config.NotificationConfig.DiscordWebhookImageEncoder, Mode=TwoWay}" />
+                              SelectedValue="{Binding Config.NotificationConfig.DiscordWebhookImageEncoder, Mode=TwoWay}" />
                 </Grid>
                 <Grid Margin="16">
                     <Grid.RowDefinitions>

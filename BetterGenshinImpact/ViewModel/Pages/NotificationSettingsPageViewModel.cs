@@ -69,10 +69,23 @@ public partial class NotificationSettingsPageViewModel : ObservableObject, IView
 
     [ObservableProperty] private string[] _discordImageEncoderNames =
     [
+        DiscordImageFormatNames.FollowGlobal,
         nameof(DiscordWebhookNotifier.ImageEncoderEnum.Png),
         nameof(DiscordWebhookNotifier.ImageEncoderEnum.Jpeg),
         nameof(DiscordWebhookNotifier.ImageEncoderEnum.WebP)
     ];
+
+    /// <summary>JPEG 质量滑块是否可用（PNG 模式禁用）。</summary>
+    public bool IsScreenshotQualityEnabled =>
+        Config.NotificationConfig.IncludeScreenShot &&
+        NotificationScreenshotEncoder.NormalizeFormat(Config.NotificationConfig.ScreenshotFormat)
+        == NotificationScreenshotFormat.Jpeg;
+
+    /// <summary>质量说明文案随图片模式切换。</summary>
+    public string ScreenshotQualityHintText =>
+        Config.NotificationConfig.ScreenshotFormat == NotificationScreenshotFormat.Jpeg
+            ? I18nService.Instance.Translate("仅适用于 JPEG。数值越低，通常体积越小、细节越少；保持图片分辨率。")
+            : I18nService.Instance.Translate("PNG 为无损格式，不使用 JPEG 质量设置");
 
     [ObservableProperty] private string _serverChanStatus = string.Empty;
 
@@ -141,6 +154,7 @@ public partial class NotificationSettingsPageViewModel : ObservableObject, IView
         Config.NotificationConfig.PropertyChanged += OnNotificationConfigPropertyChanged;
         ApplyNotificationEventSelectionFromConfig();
         UpdateDiscordBotTargetSummary();
+        SyncDiscordImageEncoderFormat();
 
         // 订阅微信 Clawbot 推送会话过期事件：普通发送（非测试按钮）失败时，
         // 也能及时在设置页状态文本上提示用户如何重新激活推送端口。
@@ -220,6 +234,20 @@ public partial class NotificationSettingsPageViewModel : ObservableObject, IView
             return;
         }
 
+        if (e.PropertyName == nameof(NotificationConfig.IncludeScreenShot) ||
+            e.PropertyName == nameof(NotificationConfig.ScreenshotFormat))
+        {
+            OnPropertyChanged(nameof(IsScreenshotQualityEnabled));
+            OnPropertyChanged(nameof(ScreenshotQualityHintText));
+            return;
+        }
+
+        if (e.PropertyName == nameof(NotificationConfig.DiscordWebhookImageEncoder))
+        {
+            SyncDiscordImageEncoderFormat();
+            return;
+        }
+
         if (e.PropertyName != nameof(NotificationConfig.NotificationEventSubscribe))
         {
             return;
@@ -271,6 +299,21 @@ public partial class NotificationSettingsPageViewModel : ObservableObject, IView
         }
 
         UpdateNotificationEventSelectionSummary(unknownEventCodeCount);
+    }
+
+    /// <summary>
+    /// 旧配置中 Discord 独立格式为 Png/Jpeg/WebP 时原样保留；
+    /// 旧默认值 Jpeg 与新“跟随全局”语义无法区分，按设计文档默认跟随全局格式。
+    /// </summary>
+    private void SyncDiscordImageEncoderFormat()
+    {
+        var current = Config.NotificationConfig.DiscordWebhookImageEncoder;
+        if (!string.Equals(current, nameof(DiscordWebhookNotifier.ImageEncoderEnum.Jpeg), StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        Config.NotificationConfig.DiscordWebhookImageEncoder = DiscordImageFormatNames.FollowGlobal;
     }
 
     private void UpdateNotificationEventSubscribeFromSelection()

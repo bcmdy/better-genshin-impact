@@ -130,7 +130,7 @@ public partial class NotificationConfig : ObservableObject
     /// <summary>
     ///     通知截图压缩目标（常用 16:9 分辨率；None 表示不压缩）。
     /// </summary>
-    [ObservableProperty] private NotificationScreenshotSize _screenshotSize = NotificationScreenshotCompressor.DefaultSize;
+    [ObservableProperty] private NotificationScreenshotSize _screenshotSize = NotificationScreenshotCompressor.DefaultNewConfigSize;
 
     partial void OnScreenshotSizeChanged(NotificationScreenshotSize value)
     {
@@ -138,6 +138,34 @@ public partial class NotificationConfig : ObservableObject
         if (normalized != value)
         {
             ScreenshotSize = normalized;
+        }
+    }
+
+    /// <summary>
+    ///     通知截图图片模式：JPEG 可通过质量压缩体积；PNG 无损。
+    /// </summary>
+    [ObservableProperty] private NotificationScreenshotFormat _screenshotFormat = NotificationScreenshotFormat.Jpeg;
+
+    partial void OnScreenshotFormatChanged(NotificationScreenshotFormat value)
+    {
+        var normalized = NotificationScreenshotEncoder.NormalizeFormat(value);
+        if (normalized != value)
+        {
+            ScreenshotFormat = normalized;
+        }
+    }
+
+    /// <summary>
+    ///     通知截图 JPEG 质量（1–100），仅适用于 JPEG。
+    /// </summary>
+    [ObservableProperty] private int _screenshotJpegQuality = NotificationScreenshotEncoder.DefaultJpegQuality;
+
+    partial void OnScreenshotJpegQualityChanged(int value)
+    {
+        var normalized = NotificationScreenshotEncoder.NormalizeJpegQuality(value);
+        if (normalized != value)
+        {
+            ScreenshotJpegQuality = normalized;
         }
     }
 
@@ -317,9 +345,11 @@ public partial class NotificationConfig : ObservableObject
     [ObservableProperty] private string _discordWebhookAvatarUrl =
         "https://img.alicdn.com/imgextra/i2/2042484851/O1CN01LQfLIG1lhoEZwz1Gt_!!2042484851.png";
 
-    ///     Discord Webhook 图像编码
+    /// <summary>
+    ///     Discord 独立图像编码；空值或“跟随通知截图图片模式”表示使用全局格式。
     /// </summary>
-    [ObservableProperty] private string _discordWebhookImageEncoder = "Jpeg";
+    /// </summary>
+    [ObservableProperty] private string _discordWebhookImageEncoder = DiscordImageFormatNames.FollowGlobal;
     
     /// <summary>
     ///     ServerChan通知是否启用

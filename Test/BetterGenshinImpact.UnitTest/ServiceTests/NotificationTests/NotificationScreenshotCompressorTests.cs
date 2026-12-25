@@ -69,7 +69,7 @@ public class NotificationScreenshotCompressorTests
     [Fact]
     public void NormalizeSize_UnknownValueFallsBackToDefault()
     {
-        Assert.Equal(NotificationScreenshotCompressor.DefaultSize,
+        Assert.Equal(NotificationScreenshotCompressor.DefaultNewConfigSize,
             NotificationScreenshotCompressor.NormalizeSize((NotificationScreenshotSize)9999));
     }
 
@@ -103,13 +103,13 @@ public class NotificationScreenshotCompressorTests
     public void NotificationConfig_DefaultsTo1280()
     {
         var config = new NotificationConfig();
-        Assert.Equal(NotificationScreenshotSize.Width1280, config.ScreenshotSize);
+        Assert.Equal(NotificationScreenshotSize.None, config.ScreenshotSize);
     }
 
     [Fact]
     public void NotificationConfig_UnknownSize_FallsBackToDefault()
     {
         var config = new NotificationConfig { ScreenshotSize = (NotificationScreenshotSize)9999 };
-        Assert.Equal(NotificationScreenshotSize.Width1280, config.ScreenshotSize);
+        Assert.Equal(NotificationScreenshotSize.None, config.ScreenshotSize);
     }
 }

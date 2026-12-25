@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Net.Http;
 using System.Text.Json;
 using System.Threading;
@@ -69,6 +69,30 @@ public class NotificationService : IHostedService, IDisposable
     {
         _notificationConfig = TaskContext.Instance().Config.NotificationConfig;
         InitializeNotifiers();
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// <summary>
+    ///     供测试或无宿主环境准备单次通知的截图编码结果。
+    /// </summary>
+    /// </summary>
+    public static Task PrepareScreenshotForTestingAsync(
+        BaseNotificationData notificationData,
+        NotificationScreenshotEncodingOptions? encodingOptions = null,
+        NotificationScreenshotSize size = NotificationScreenshotSize.None)
+    {
+        ArgumentNullException.ThrowIfNull(notificationData);
+        var screenshot = notificationData.Screenshot;
+        if (screenshot == null)
+        {
+            return Task.CompletedTask;
+        }
+
+        NotificationScreenshotCompressor.TryScale(screenshot, size);
+        notificationData.EncodedScreenshot = NotificationScreenshotEncoder.Encode(
+            screenshot,
+            encodingOptions ?? NotificationScreenshotEncodingDefaults.Options);
         return Task.CompletedTask;
     }
 
@@ -495,7 +519,7 @@ public class NotificationService : IHostedService, IDisposable
         var testData = CreateTestNotificationData();
         try
         {
-            CompressScreenshotIfNeeded(testData);
+            await PrepareScreenshotAsync(testData);
             // 测试发送走管理器入口，纳入在途租约计数，避免发送期间释放通知器资源
             var error = await _notifierManager.SendTestAsync<T>(testData);
             return error == null ? NotificationTestResult.Success() : NotificationTestResult.Error(error);
@@ -510,6 +534,7 @@ public class NotificationService : IHostedService, IDisposable
         }
         finally
         {
+            testData.EncodedScreenshot = null;
             testData.Screenshot?.Dispose();
             testData.Screenshot = null;
         }
@@ -561,7 +586,7 @@ public class NotificationService : IHostedService, IDisposable
         try
         {
             AddScreenshotIfNeeded(notificationData);
-            CompressScreenshotIfNeeded(notificationData);
+            await PrepareScreenshotAsync(notificationData);
             await _notifierManager.SendNotificationToAllAsync(notificationData);
         }
         catch (Exception ex)
@@ -571,6 +596,7 @@ public class NotificationService : IHostedService, IDisposable
         finally
         {
             // 无论截图由调用方传入还是此处补充，发送完成后统一释放并清空引用
+            notificationData.EncodedScreenshot = null;
             notificationData.Screenshot?.Dispose();
             notificationData.Screenshot = null;
         }
@@ -612,27 +638,32 @@ public class NotificationService : IHostedService, IDisposable
     }
 
     /// <summary>
-    ///     按配置的 16:9 分辨率缩小通知截图，让所有通知渠道发送的图片体积同步减小。
-    ///     所有通知器共享同一张处理后的截图，避免各自重复缩放。
+    ///     在单次通知开始时读取配置快照，先按独立分辨率选项缩放，再按图片模式与 JPEG 质量编码一次。
+    ///     发送过程中调整设置只影响下一次通知，不使同一通知的不同渠道采用不同配置。
     /// </summary>
-    private void CompressScreenshotIfNeeded(BaseNotificationData notificationData)
+    private async Task PrepareScreenshotAsync(BaseNotificationData notificationData)
     {
+        notificationData.EncodedScreenshot = null;
         var screenshot = notificationData.Screenshot;
         if (screenshot == null)
         {
             return;
         }
 
+        // 发送开始时读取一次配置快照
         var size = _notificationConfig?.ScreenshotSize
-                   ?? NotificationScreenshotCompressor.DefaultSize;
+                   ?? NotificationScreenshotCompressor.DefaultNewConfigSize;
+        var encodingOptions = NotificationScreenshotEncoder.CreateOptions(_notificationConfig);
         try
         {
             NotificationScreenshotCompressor.TryScale(screenshot, size);
+            notificationData.EncodedScreenshot = await Task.Run(
+                () => NotificationScreenshotEncoder.Encode(screenshot, encodingOptions));
         }
         catch (Exception ex)
         {
-            // 缩放失败时保留原图继续发送，不因压缩影响通知送达
-            TaskControl.Logger.LogDebug(ex, "缩放通知截图失败");
+            // 编码失败时保留原图继续发送文本，不因图片处理影响通知送达
+            TaskControl.Logger.LogDebug(ex, "准备通知截图失败");
         }
     }
 

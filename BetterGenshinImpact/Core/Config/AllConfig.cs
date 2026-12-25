@@ -397,8 +397,14 @@ public partial class AllConfig : ObservableObject
             return;
         }
 
+        // 图片模式与 JPEG 质量同样在每次发送时读取快照，不重建通知器。
+        if (args.PropertyName == nameof(NotificationConfig.ScreenshotFormat) ||
+            args.PropertyName == nameof(NotificationConfig.ScreenshotJpegQuality))
+        {
+            return;
+        }
+
         NotificationService.Instance().RefreshNotifiers();
     }
 }
-
 

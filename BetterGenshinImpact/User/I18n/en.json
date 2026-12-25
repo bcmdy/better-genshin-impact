@@ -1536,5 +1536,17 @@
   "玛薇卡提前到达距离": "Mavuika early arrival distance",
   "瓦雷莎提前到达距离": "Varesa early arrival distance",
   "希诺宁提前到达距离": "Xilonen early arrival distance",
-  "安娜丝塔夏提前到达距离": "Anastasya early arrival distance"
+  "安娜丝塔夏提前到达距离": "Anastasya early arrival distance",
+  "通知截图图片模式": "Notification Screenshot Image Mode",
+  "JPEG（推荐）": "JPEG (Recommended)",
+  "PNG（无损）": "PNG (Lossless)",
+  "JPEG 可通过调整质量减小图片体积；PNG 保留无损图像。": "JPEG reduces file size by adjusting quality; PNG preserves lossless image quality.",
+  "通知截图图片质量": "Notification Screenshot Image Quality",
+  "仅适用于 JPEG。数值越低，通常体积越小、细节越少；保持图片分辨率。": "Applies to JPEG only. Lower values usually mean smaller files and less detail; image resolution is preserved.",
+  "PNG 为无损格式，不使用 JPEG 质量设置": "PNG is lossless and does not use the JPEG quality setting",
+  "通知截图分辨率": "Notification Screenshot Resolution",
+  "单独控制尺寸缩放；选择保持原始分辨率时，只按图片模式和质量编码": "Controls size scaling independently; when keeping the original resolution, encoding uses only the image mode and quality",
+  "保持原始分辨率": "Keep Original Resolution",
+  "跟随通知截图图片模式": "Follow Notification Screenshot Image Mode",
+  "独立选择将覆盖全局图片模式；PNG 无损，JPEG 快速压缩，WebP 档案小，按需选择": "An independent choice overrides the global image mode; PNG is lossless, JPEG compresses quickly, and WebP files are smaller. Choose as needed."
 }

@@ -87,7 +87,7 @@ public sealed class WechatClawbotNotifier : INotifier, IDisposable
             {
                 try
                 {
-                    await SendImageAsync(content.Screenshot, ct);
+                    await SendImageAsync(content.EncodedScreenshot, ct);
                 }
                 catch (System.Exception ex)
                 {
@@ -162,16 +162,14 @@ public sealed class WechatClawbotNotifier : INotifier, IDisposable
     /// <summary>
     /// 发送截图图片消息：先上传图片拿到 CDN 引用，再发图片消息。
     /// </summary>
-    private async Task SendImageAsync(Image<Rgb24> screenshot, CancellationToken ct)
+    private async Task SendImageAsync(EncodedNotificationScreenshot? screenshot, CancellationToken ct)
     {
-        byte[] imageBytes;
-        using (var ms = new MemoryStream())
+        if (screenshot == null)
         {
-            screenshot.SaveAsJpeg(ms);
-            imageBytes = ms.ToArray();
+            throw new NotifierException("通知截图编码失败，无法发送微信 Clawbot 图片");
         }
 
-        var uploaded = await UploadImageAsync(imageBytes, ct);
+        var uploaded = await UploadImageAsync(screenshot.Bytes, ct);
         var contextToken = await _session.GetContextTokenAsync(ct);
 
         var body = JsonSerializer.Serialize(new
