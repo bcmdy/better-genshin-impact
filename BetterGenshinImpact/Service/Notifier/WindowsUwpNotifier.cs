@@ -1,8 +1,9 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Threading.Tasks;
 using BetterGenshinImpact.Helpers;
 using BetterGenshinImpact.Service.Notification.Model;
+using BetterGenshinImpact.Service.Notifier.Exception;
 using BetterGenshinImpact.Service.Notifier.Interface;
 using Microsoft.Toolkit.Uwp.Notifications;
 using SixLabors.ImageSharp;
@@ -13,15 +14,17 @@ public class WindowsUwpNotifier : INotifier
 {
     public string Name => "Windows通知";
 
-    public Task SendAsync(BaseNotificationData data)
+    public async Task SendAsync(BaseNotificationData data)
     {
         var toastBuilder = new ToastContentBuilder();
 
         if (data.Screenshot != null)
         {
-            string uniqueFileName = $"notification_image_{Guid.NewGuid()}.png";
+            var encoded = data.EncodedScreenshot
+                          ?? throw new NotifierException("通知截图编码失败，无法发送 Windows 通知图片");
+            string uniqueFileName = $"notification_image_{Guid.NewGuid()}.{encoded.Extension}";
             string imagePath = Path.Combine(TempManager.GetTempDirectory(), uniqueFileName);
-            data.Screenshot.SaveAsPng(imagePath);
+            await File.WriteAllBytesAsync(imagePath, encoded.Bytes);
             toastBuilder.AddHeroImage(new Uri(imagePath));
         }
 
@@ -35,6 +38,5 @@ public class WindowsUwpNotifier : INotifier
             toast.Group = data.Event.ToString();
             toast.ExpirationTime = DateTime.Now.AddHours(12);
         });
-        return Task.CompletedTask;
     }
 }

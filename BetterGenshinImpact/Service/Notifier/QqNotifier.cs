@@ -10,6 +10,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using BetterGenshinImpact.Service.Notification.Model;
 using BetterGenshinImpact.Service.Notification.Model.Enum;
+using BetterGenshinImpact.Service.Notification;
 using BetterGenshinImpact.Service.Notifier.Exception;
 using BetterGenshinImpact.Service.Notifier.Interface;
 using Microsoft.Extensions.Logging;
@@ -90,7 +91,7 @@ public sealed class QqNotifier : INotifier
                     {
                         try
                         {
-                            await SendImageAsync(target, content.Screenshot, ct);
+                            await SendImageAsync(target, content.EncodedScreenshot, ct);
                         }
                         catch (System.Exception ex)
                         {
@@ -239,16 +240,14 @@ public sealed class QqNotifier : INotifier
     /// 发送截图图片消息（msg_type=7）到指定目标 baseUrl（C2C 或群）：
     /// 先分片上传图片拿到 file_info，再发富媒体消息。
     /// </summary>
-    private async Task SendImageAsync(string baseUrl, Image<Rgb24> screenshot, CancellationToken ct)
+    private async Task SendImageAsync(string baseUrl, EncodedNotificationScreenshot? screenshot, CancellationToken ct)
     {
-        byte[] imageBytes;
-        using (var ms = new MemoryStream())
+        if (screenshot == null)
         {
-            screenshot.SaveAsJpeg(ms);
-            imageBytes = ms.ToArray();
+            throw new NotifierException("通知截图编码失败，无法发送 QQ 图片");
         }
 
-        var fileInfo = await UploadImageChunkedAsync(baseUrl, imageBytes, ct);
+        var fileInfo = await UploadImageChunkedAsync(baseUrl, screenshot.Bytes, screenshot.FileName, ct);
 
         var body = JsonSerializer.Serialize(new
         {
@@ -265,9 +264,8 @@ public sealed class QqNotifier : INotifier
     /// 分片上传图片：prepare → 逐片 PUT → part_finish → 合并拿 file_info。
     /// 上传阶段幂等，可重试。
     /// </summary>
-    private async Task<string> UploadImageChunkedAsync(string baseUrl, byte[] imageBytes, CancellationToken ct)
+    private async Task<string> UploadImageChunkedAsync(string baseUrl, byte[] imageBytes, string fileName, CancellationToken ct)
     {
-        var fileName = "screenshot.jpg";
         var md5 = Convert.ToHexString(MD5.HashData(imageBytes)).ToLower();
         var sha1 = Convert.ToHexString(SHA1.HashData(imageBytes)).ToLower();
         var md5First10m = Convert.ToHexString(MD5.HashData(imageBytes.AsSpan(0, Math.Min(imageBytes.Length, 10002432)))).ToLower();
