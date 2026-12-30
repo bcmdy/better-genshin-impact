@@ -65,13 +65,11 @@ namespace BetterGenshinImpact.Service.Notifier
             // 添加图片附件（如果存在）
             if (content.Screenshot != null)
             {
-                using var memoryStream = new MemoryStream();
-                // 将图片保存到内存流
-                await content.Screenshot.SaveAsJpegAsync(memoryStream);
-                memoryStream.Position = 0; // 重置流位置
-                    
-                // 添加附件
-                var attachment = await bodyBuilder.Attachments.AddAsync("screenshot.jpg", memoryStream, ContentType.Parse("image/jpeg"));
+                var encoded = content.EncodedScreenshot
+                              ?? throw new NotifierException("通知截图编码失败，无法添加邮件附件");
+                using var memoryStream = new MemoryStream(encoded.Bytes);
+                var attachment = await bodyBuilder.Attachments.AddAsync(
+                    encoded.FileName, memoryStream, ContentType.Parse(encoded.MimeType));
                 attachment.ContentId = "screenshot";
             }
 

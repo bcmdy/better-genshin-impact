@@ -7,12 +7,9 @@ using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
 using BetterGenshinImpact.Service.Notification.Model;
+using BetterGenshinImpact.Service.Notification;
 using BetterGenshinImpact.Service.Notifier.Exception;
 using BetterGenshinImpact.Service.Notifier.Interface;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Formats.Jpeg;
-using SixLabors.ImageSharp.PixelFormats;
-using SixLabors.ImageSharp.Processing;
 
 namespace BetterGenshinImpact.Service.Notifier;
 
@@ -22,7 +19,7 @@ public class TelegramNotifier : INotifier, IDisposable
     private const string DefaultApiUrl = "https://api.telegram.org/bot";
 
     /// <summary>
-    /// Telegram sendPhoto 对上传图片的大小限制（10 MiB）。
+    /// Telegram sendPhoto 对上传图片的大小限制（10 MiB），仅用于超限失败提示。
     /// </summary>
     private const int MaxPhotoSize = 10 * 1024 * 1024;
 
@@ -126,7 +123,7 @@ public class TelegramNotifier : INotifier, IDisposable
         {
             if (content.Screenshot != null)
             {
-                await SendImageMessageAsync(content.Screenshot, content.Message.Length < 1024 ? content.Message : null);
+                await SendImageMessageAsync(content.EncodedScreenshot, content.Message.Length < 1024 ? content.Message : null);
                 if (content.Message.Length < 1024) return;
             }
 
@@ -146,43 +143,25 @@ public class TelegramNotifier : INotifier, IDisposable
         }
     }
 
-    private async Task SendImageMessageAsync(Image<Rgb24> image, string? caption)
+    private async Task SendImageMessageAsync(EncodedNotificationScreenshot? screenshot, string? caption)
     {
-        var endpoint = $"{TelegramApiBaseUrl}{TelegramBotToken}/sendPhoto";
-        using var memoryStream = new MemoryStream();
-        await image.SaveAsPngAsync(memoryStream);
-        var fileName = "image.png";
-        var mediaType = "image/png";
-
-        // 普通截图保留 PNG；超限时转为 JPEG，并按实际编码长度决定是否继续缩小。
-        if (memoryStream.Length > MaxPhotoSize)
+        if (screenshot == null)
         {
-            // 通知截图可能被多个渠道共享，只处理副本，避免改变其他通知器收到的原图。
-            using var photo = image.Clone();
-            var encoder = new JpegEncoder { Quality = 85, SkipMetadata = true };
-            while (true)
-            {
-                memoryStream.SetLength(0);
-                memoryStream.Position = 0;
-                await photo.SaveAsJpegAsync(memoryStream, encoder);
-                if (memoryStream.Length <= MaxPhotoSize) break;
-
-                // 更高分辨率的截图在 JPEG 编码后仍可能超限，保持比例逐步降低尺寸。
-                photo.Mutate(context => context.Resize(
-                    Math.Max(1, (int)(photo.Width * 0.8)), Math.Max(1, (int)(photo.Height * 0.8))));
-            }
-
-            fileName = "image.jpg";
-            mediaType = "image/jpeg";
+            throw new NotifierException("通知截图编码失败，无法发送 Telegram 图片");
         }
 
-        memoryStream.Position = 0;
+        if (screenshot.Bytes.Length > MaxPhotoSize)
+        {
+            throw new NotifierException(
+                $"Telegram 图片超过 {MaxPhotoSize / (1024 * 1024)} MiB 限制（当前 {screenshot.Bytes.Length / 1024} KiB），保持原尺寸与所选格式，可降低 JPEG 质量后重试");
+        }
 
-        var photoContent = new StreamContent(memoryStream);
-        photoContent.Headers.ContentType = new MediaTypeHeaderValue(mediaType);
+        var endpoint = $"{TelegramApiBaseUrl}{TelegramBotToken}/sendPhoto";
+        var photoContent = new ByteArrayContent(screenshot.Bytes);
+        photoContent.Headers.ContentType = new MediaTypeHeaderValue(screenshot.MimeType);
         using var content = new MultipartFormDataContent
         {
-            { photoContent, "photo", fileName },
+            { photoContent, "photo", screenshot.FileName },
             { new StringContent(TelegramChatId), "chat_id" }
         };
         if (!string.IsNullOrEmpty(caption)) content.Add(new StringContent(caption), "caption");

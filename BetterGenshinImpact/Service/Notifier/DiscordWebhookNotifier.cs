@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Net.Http;
@@ -7,13 +7,10 @@ using System.Net.Http.Json;
 using System.Threading.Tasks;
 using System.Web;
 using BetterGenshinImpact.Service.Notification.Model;
+using BetterGenshinImpact.Service.Notification;
 using BetterGenshinImpact.Service.Notifier.Exception;
 using BetterGenshinImpact.Service.Notifier.Interface;
 using Microsoft.Extensions.Logging;
-using SixLabors.ImageSharp.Formats;
-using SixLabors.ImageSharp.Formats.Jpeg;
-using SixLabors.ImageSharp.Formats.Png;
-using SixLabors.ImageSharp.Formats.Webp;
 
 namespace BetterGenshinImpact.Service.Notifier;
 
@@ -27,7 +24,6 @@ public class DiscordWebhookNotifier : INotifier
     private readonly string _username;
     private readonly string _avatarUrl;
     private readonly string _imageFormat;
-    private readonly IImageEncoder _imageEncoder;
 
     public enum ImageEncoderEnum
     {
@@ -48,13 +44,9 @@ public class DiscordWebhookNotifier : INotifier
         _webhookUrl = webhookUrl;
         _username = username;
         _avatarUrl = avatarUrl;
-        _imageFormat = imageFormat.ToLower();
-        _imageEncoder = imageFormat switch
-        {
-            nameof(ImageEncoderEnum.Png) => new PngEncoder(),
-            nameof(ImageEncoderEnum.WebP) => new WebpEncoder(),
-            _ => new JpegEncoder(),
-        };
+        _imageFormat = string.IsNullOrWhiteSpace(imageFormat)
+            ? DiscordImageFormatNames.FollowGlobal
+            : imageFormat.Trim();
     }
 
     public string Name { get; set; } = "Discord Webhook";
@@ -92,7 +84,8 @@ public class DiscordWebhookNotifier : INotifier
 
         if (content.Screenshot != null)
         {
-            var fileName = $"screenshot.{_imageFormat}";
+            var encoded = await NotificationScreenshotEncoder.ResolveForChannelAsync(content, _imageFormat);
+            var fileName = encoded!.FileName;
             payloadJson["attachments"] = new List<object> { new { id = 0, filename = fileName } };
             components = new List<object>
             {
@@ -111,15 +104,9 @@ public class DiscordWebhookNotifier : INotifier
             payloadJson["components"] = new List<object> { new { type = 17, components } };
 
             var multipart = new MultipartFormDataContent("boundary");
-            using (var ms = new MemoryStream())
-            {
-                await content.Screenshot.SaveAsync(ms, _imageEncoder);
-                var imageContent = new ByteArrayContent(ms.ToArray());
-                imageContent.Headers.ContentType = MediaTypeHeaderValue.Parse(
-                    $"image/{_imageFormat}"
-                );
-                multipart.Add(imageContent, "files[0]", fileName);
-            }
+            var imageContent = new ByteArrayContent(encoded.Bytes);
+            imageContent.Headers.ContentType = MediaTypeHeaderValue.Parse(encoded.MimeType);
+            multipart.Add(imageContent, "files[0]", fileName);
             multipart.Add(JsonContent.Create(payloadJson), "payload_json");
             requestContent = multipart;
         }
