@@ -4317,7 +4317,7 @@ index 000000000..ba34250ec
 +Write-Host "`n✅ 构建成功完成!" -ForegroundColor Green
 diff --git a/build-actions-new.ps1 b/build-actions-new.ps1
 new file mode 100644
-index 000000000..2240879bf
+index 000000000..9fd5b1d38
 --- /dev/null
 +++ b/build-actions-new.ps1
 @@ -0,0 +1,280 @@
@@ -4459,7 +4459,7 @@ index 000000000..2240879bf
 +if (Test-Path $localScript) {
 +    $content = Get-Content $localScript -Raw -Encoding UTF8
 +    if ($content -match 'param\(\[string\]\$Version = "([^"]+)"\)') {
-+        $content = $content -replace 'param\(\[string\]\$Version = "[^"]+"\)', ('$Version = "0.66.2+lcb.22.9-NexusBGI-fix11-DF4.3")')
++        $content = $content -replace 'param\(\[string\]\$Version = "[^"]+"\)', ('$Version = "0.69.0+lcb.23.4-NBGI-DF4.8")')
 +        [System.IO.File]::WriteAllText($localScript, $content, [System.Text.UTF8Encoding]::new($false))
 +        Write-Info "已同步版本到: $localScript"
 +    }
