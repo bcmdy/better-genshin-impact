@@ -229,7 +229,7 @@ index db2f32e58..70c7e89b0 100644
      if: github.repository_owner == 'babalae' && contains(needs.validate.outputs.version, '-')
 diff --git a/.github/workflows/sync-upstream-patch.yml b/.github/workflows/sync-upstream-patch.yml
 new file mode 100644
-index 000000000..8ff23d2d8
+index 000000000..da1c1c6f4
 --- /dev/null
 +++ b/.github/workflows/sync-upstream-patch.yml
 @@ -0,0 +1,97 @@
@@ -248,7 +248,7 @@ index 000000000..8ff23d2d8
 +      target_branch:
 +        description: '推送到本仓库 (bcmdy) 的目标分支名'
 +        required: true
-+        default: 'LCB-68.0-LCB23.3-NBGI-fix1-DF4.8'
++        default: 'LCB-69.0-LCB23.4-NBGI-DF4.8'
 +        type: string
 +      patch_file:
 +        description: '补丁文件路径（相对本仓库根目录）'
@@ -425,10 +425,10 @@ index e7cba0a08..a02f00b89 100644
      private static readonly object UserRootGate = new();
      private static string _startUpPath = AppContext.BaseDirectory;
 diff --git a/BetterGenshinImpact/Core/Config/PathingPartyConfig.cs b/BetterGenshinImpact/Core/Config/PathingPartyConfig.cs
-index bb8eae9da..762b884f3 100644
+index 7352bf36b..4c8e3cc68 100644
 --- a/BetterGenshinImpact/Core/Config/PathingPartyConfig.cs
 +++ b/BetterGenshinImpact/Core/Config/PathingPartyConfig.cs
-@@ -536,6 +536,9 @@ public partial class PathingPartyConfig : ObservableObject, IJsonOnDeserialized
+@@ -543,6 +543,9 @@ public partial class PathingPartyConfig : ObservableObject, IJsonOnDeserialized
      [ObservableProperty]
      private bool _enablePickupTargetCount = false;
      
@@ -506,10 +506,10 @@ index 1ce9bd3a1..4c4aef7eb 100644
          RegisteredModels.Add(model);
          return model;
 diff --git a/BetterGenshinImpact/GameTask/AutoPathing/PathExecutor.cs b/BetterGenshinImpact/GameTask/AutoPathing/PathExecutor.cs
-index f32c9798b..a591f33fc 100644
+index 26406981c..50e76c120 100644
 --- a/BetterGenshinImpact/GameTask/AutoPathing/PathExecutor.cs
 +++ b/BetterGenshinImpact/GameTask/AutoPathing/PathExecutor.cs
-@@ -3535,6 +3535,7 @@ public partial class PathExecutor
+@@ -3552,6 +3552,7 @@ public partial class PathExecutor
              if (text.Contains("探索派遣奖励"))
              {
                  changeBigMap = true;
@@ -517,7 +517,7 @@ index f32c9798b..a591f33fc 100644
                  Logger.LogInformation("开始自动领取派遣任务！");
                  try
                  {
-@@ -3542,16 +3543,19 @@ public partial class PathExecutor
+@@ -3559,16 +3560,19 @@ public partial class PathExecutor
                      await RunnerContext.Instance.StopAutoPickRunTask(
                          async () => await new GoToAdventurersGuildTask().Start(adventurersGuildCountry, ct, null, true),
                          5);
@@ -539,7 +539,7 @@ index f32c9798b..a591f33fc 100644
                  }
              }
          }
-@@ -5326,6 +5330,16 @@ public partial class PathExecutor
+@@ -5727,6 +5731,16 @@ public partial class PathExecutor
              if (pickup is { IsDisposed: false } && pickup.ReachedToken.IsCancellationRequested)
                  return plannedPickupResume;
  
@@ -600,10 +600,10 @@ index f956d8494..13e04b595 100644
      }
  }
 diff --git a/BetterGenshinImpact/GameTask/AutoTrackPath/TpTaskFastDrag.cs b/BetterGenshinImpact/GameTask/AutoTrackPath/TpTaskFastDrag.cs
-index e5c1e5813..6d9213bea 100644
+index 7ce8716d5..1e8d4c74f 100644
 --- a/BetterGenshinImpact/GameTask/AutoTrackPath/TpTaskFastDrag.cs
 +++ b/BetterGenshinImpact/GameTask/AutoTrackPath/TpTaskFastDrag.cs
-@@ -1041,6 +1041,45 @@ public class TpTaskFastDrag
+@@ -1056,6 +1056,45 @@ public class TpTaskFastDrag
              }
              if (!Bv.IsInMainUi(screen))
              {
@@ -1972,7 +1972,7 @@ index 99bd8d62c..2cd60d72a 100644
  
          var body = JsonSerializer.Serialize(new
 diff --git a/BetterGenshinImpact/Service/Notifier/WindowsUwpNotifier.cs b/BetterGenshinImpact/Service/Notifier/WindowsUwpNotifier.cs
-index 46472fcff..d48610fbe 100644
+index 6e1ce7b31..854e76d7c 100644
 --- a/BetterGenshinImpact/Service/Notifier/WindowsUwpNotifier.cs
 +++ b/BetterGenshinImpact/Service/Notifier/WindowsUwpNotifier.cs
 @@ -1,8 +1,9 @@
@@ -1986,13 +1986,15 @@ index 46472fcff..d48610fbe 100644
  using BetterGenshinImpact.Service.Notifier.Interface;
  using Microsoft.Toolkit.Uwp.Notifications;
  using SixLabors.ImageSharp;
-@@ -13,15 +14,17 @@ public class WindowsUwpNotifier : INotifier
+@@ -13,16 +14,18 @@ public class WindowsUwpNotifier : INotifier
  {
      public string Name => "Windows通知";
  
 -    public Task SendAsync(BaseNotificationData data)
 +    public async Task SendAsync(BaseNotificationData data)
      {
+-        if (AssistantPresentation.Hidden) return Task.CompletedTask;
++        if (AssistantPresentation.Hidden) return;
          var toastBuilder = new ToastContentBuilder();
  
          if (data.Screenshot != null)
@@ -2007,7 +2009,7 @@ index 46472fcff..d48610fbe 100644
              toastBuilder.AddHeroImage(new Uri(imagePath));
          }
  
-@@ -35,6 +38,5 @@ public class WindowsUwpNotifier : INotifier
+@@ -36,6 +39,5 @@ public class WindowsUwpNotifier : INotifier
              toast.Group = data.Event.ToString();
              toast.ExpirationTime = DateTime.Now.AddHours(12);
          });
@@ -2589,10 +2591,10 @@ index 8c98876a9..50ec4f592 100644
                      <Grid Margin="16" Visibility="{Binding PathingConfig.IsDisableAutoFetchDispatch, Converter={StaticResource BooleanToVisibilityRevertConverter}}">
                          <Grid.RowDefinitions>
 diff --git a/BetterGenshinImpact/ViewModel/MainWindowViewModel.cs b/BetterGenshinImpact/ViewModel/MainWindowViewModel.cs
-index a59b52747..6bfb304fe 100644
+index 2c2f7d15b..f7619bac6 100644
 --- a/BetterGenshinImpact/ViewModel/MainWindowViewModel.cs
 +++ b/BetterGenshinImpact/ViewModel/MainWindowViewModel.cs
-@@ -132,6 +132,11 @@ public partial class MainWindowViewModel : ObservableObject, IViewModel
+@@ -133,6 +133,11 @@ public partial class MainWindowViewModel : ObservableObject, IViewModel
          {
              LoadMainBackground();
          }
@@ -4068,11 +4070,11 @@ index 9fdad36d1..fc3eae574 100644
      }
 diff --git a/build-actions-local.ps1 b/build-actions-local.ps1
 new file mode 100644
-index 000000000..14cfec899
+index 000000000..ba34250ec
 --- /dev/null
 +++ b/build-actions-local.ps1
 @@ -0,0 +1,241 @@
-+﻿param([string]$Version = "0.68.0+lcb.23.3-NexusBGI-fix1-DF4.8")
++﻿param([string]$Version = "0.69.0+lcb.23.4-NBGI-DF4.8")
 +
 +# 函数：更新版本号（保持编码）
 +function Update-VersionInFile {
@@ -4315,12 +4317,12 @@ index 000000000..14cfec899
 +Write-Host "`n✅ 构建成功完成!" -ForegroundColor Green
 diff --git a/build-actions-new.ps1 b/build-actions-new.ps1
 new file mode 100644
-index 000000000..854c5ff82
+index 000000000..2240879bf
 --- /dev/null
 +++ b/build-actions-new.ps1
 @@ -0,0 +1,280 @@
 +﻿param(
-+    [string]$Version = "0.68.0+lcb.23.3-NexusBGI-fix1-DF4.8",
++    [string]$Version = "0.69.0+lcb.23.4-NBGI-DF4.8",
 +    [string]$KachinaChannel = "release",
 +    [switch]$SkipClone,
 +    [switch]$SkipBuild,
