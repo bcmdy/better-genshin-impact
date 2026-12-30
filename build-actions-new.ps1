@@ -1,5 +1,5 @@
 ﻿param(
-    [string]$Version = "0.68.0+lcb.23.3-NexusBGI-fix1-DF4.8",
+    [string]$Version = "0.69.0+lcb.23.4-NBGI-DF4.8",
     [string]$KachinaChannel = "release",
     [switch]$SkipClone,
     [switch]$SkipBuild,
@@ -136,7 +136,7 @@ $localScript = "build-actions-local.ps1"
 if (Test-Path $localScript) {
     $content = Get-Content $localScript -Raw -Encoding UTF8
     if ($content -match 'param\(\[string\]\$Version = "([^"]+)"\)') {
-        $content = $content -replace 'param\(\[string\]\$Version = "[^"]+"\)', ('$Version = "0.66.2+lcb.22.9-NexusBGI-fix11-DF4.3")')
+        $content = $content -replace 'param\(\[string\]\$Version = "[^"]+"\)', ('$Version = "0.69.0+lcb.23.4-NBGI-DF4.8")')
         [System.IO.File]::WriteAllText($localScript, $content, [System.Text.UTF8Encoding]::new($false))
         Write-Info "已同步版本到: $localScript"
     }
