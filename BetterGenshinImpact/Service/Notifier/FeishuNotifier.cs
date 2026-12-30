@@ -1,4 +1,5 @@
 using BetterGenshinImpact.Service.Notification.Model;
+using BetterGenshinImpact.Service.Notification;
 using BetterGenshinImpact.Service.Notification.Model.Enum;
 using BetterGenshinImpact.Service.Notifier.Exception;
 using BetterGenshinImpact.Service.Notifier.Interface;
@@ -58,7 +59,7 @@ public class FeishuNotifier : INotifier, IDisposable
             string? imageKey = null;
             if (content.Screenshot != null && HasAppCredentials())
             {
-                imageKey = await UploadImageAsync(content.Screenshot, await GetAccessTokenAsync());
+                imageKey = await UploadImageAsync(content.EncodedScreenshot, await GetAccessTokenAsync());
             }
 
             using var requestContent = CreateCardContent(content, imageKey);
@@ -258,16 +259,17 @@ public class FeishuNotifier : INotifier, IDisposable
         return false;
     }
 
-    private async Task<string> UploadImageAsync(Image<Rgb24> image, string accessToken)
+    private async Task<string> UploadImageAsync(EncodedNotificationScreenshot? screenshot, string accessToken)
     {
-        using var memoryStream = new MemoryStream();
-        await image.SaveAsPngAsync(memoryStream);
-        memoryStream.Position = 0;
+        if (screenshot == null)
+        {
+            throw new NotifierException("通知截图编码失败，无法上传飞书图片");
+        }
 
         using var multipartContent = new MultipartFormDataContent();
-        using var imageContent = new StreamContent(memoryStream);
-        imageContent.Headers.ContentType = new MediaTypeHeaderValue("image/png");
-        multipartContent.Add(imageContent, "image", "image.png");
+        using var imageContent = new ByteArrayContent(screenshot.Bytes);
+        imageContent.Headers.ContentType = new MediaTypeHeaderValue(screenshot.MimeType);
+        multipartContent.Add(imageContent, "image", screenshot.FileName);
         multipartContent.Add(new StringContent("message"), "image_type");
 
         using var request = new HttpRequestMessage(HttpMethod.Post, _uploadImageUrl)

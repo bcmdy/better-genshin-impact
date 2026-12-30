@@ -6,6 +6,7 @@
 
 ## 文档列表
 
+- [通知截图格式与质量压缩功能方案（2026-12-25，待实施）](notification-screenshot-format-quality-20261225.md)
 - [Pulonia 任务系统设计总览与开发计划](automation-system.md)
 - [BetterGI 多实例命名管道协议](multi-instance-ipc.md)
 - [BGI 统一作业注册表与槲寄生调度接管 · 总计划](unified-job-registry-master-plan.md)

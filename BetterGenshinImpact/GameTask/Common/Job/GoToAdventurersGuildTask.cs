@@ -22,7 +22,7 @@ public class GoToAdventurersGuildTask
 {
     public string Name => "前往冒险家协会领取奖励";
 
-    private readonly int _retryTimes = 1;
+    private readonly int _retryTimes = 3;
 
     private readonly ChooseTalkOptionTask _chooseTalkOptionTask = new();
 
@@ -69,6 +69,8 @@ public class GoToAdventurersGuildTask
                 }
                 else
                 {
+                    // 上一次失败可能停在对话、派遣或异常弹窗，先收尾再重试，避免把未知界面留给后续流程
+                    await new ReturnMainUiTask().Start(ct);
                     await Delay(1000, ct);
                     Logger.LogInformation("重试前往冒险家协会领取奖励");
                 }
@@ -125,7 +127,11 @@ public class GoToAdventurersGuildTask
         if (res == TalkOptionRes.FoundAndClick)
         {
             await Delay(500, ct);
-            new OneKeyExpeditionTask().Run();
+            if (!new OneKeyExpeditionTask().Run())
+            {
+                Logger.LogWarning("探索派遣未完成，先退出当前界面再继续");
+                await new ReturnMainUiTask().Start(ct);
+            }
         }
         else if (res == TalkOptionRes.FoundButNotOrange)
         {
@@ -142,6 +148,22 @@ public class GoToAdventurersGuildTask
         {
             await _chooseTalkOptionTask.SelectLastOptionUntilEnd(ct);
             Logger.LogInformation("退出当前对话");
+        }
+
+        // 收尾：对话界面用选项退出，派遣或弹窗由返回主界面任务兜底；
+        // 不把中间界面遗留原路径任务，也不打断已经回到大世界的状态。
+        using var finalCapture = CaptureToRectArea();
+        if (!Bv.IsInMainUi(finalCapture))
+        {
+            if (Bv.IsInTalkUi(finalCapture))
+            {
+                await _chooseTalkOptionTask.ClickChatExitUntilMainUi(ct);
+            }
+            using var afterExitCapture = CaptureToRectArea();
+            if (!Bv.IsInMainUi(afterExitCapture) && !Bv.IsInBigMapUi(afterExitCapture))
+            {
+                await new ReturnMainUiTask().Start(ct);
+            }
         }
     }
 
@@ -175,16 +197,16 @@ public class GoToAdventurersGuildTask
         for (int i = 0; i < retryTalkTimes; i++)
         {
             using var ra = CaptureToRectArea();
-            if (!Bv.IsInTalkUi(ra))
+            if (Bv.IsInTalkUi(ra))
             {
-                InputHub.Foreground.Keyboard.KeyPress(AutoPickAssets.Get(ra, TaskContext.Instance().Config.AutoPickConfig.PickKey).PickVk);
-                await Delay(500, ct);
-
-                if (i == retryTalkTimes - 1)
-                {
-                    throw new Exception("与凯瑟琳对话失败");
-                }
+                break;
             }
+            if (i == retryTalkTimes - 1)
+            {
+                throw new Exception("与凯瑟琳对话失败");
+            }
+            InputHub.Foreground.Keyboard.KeyPress(AutoPickAssets.Get(ra, TaskContext.Instance().Config.AutoPickConfig.PickKey).PickVk);
+            await Delay(500, ct);
         }
     }
 }

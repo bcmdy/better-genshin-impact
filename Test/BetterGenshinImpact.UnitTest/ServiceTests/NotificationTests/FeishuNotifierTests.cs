@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using BetterGenshinImpact.Service.Notification.Model;
 using BetterGenshinImpact.Service.Notification.Model.Enum;
+using BetterGenshinImpact.Service.Notification;
 using BetterGenshinImpact.Service.Notifier;
 using BetterGenshinImpact.Service.Notifier.Exception;
 using SixLabors.ImageSharp;
@@ -66,6 +67,7 @@ public class FeishuNotifierTests
             Message = "任务失败",
             Screenshot = screenshot
         };
+        await NotificationService.PrepareScreenshotForTestingAsync(content);
 
         await notifier.SendAsync(content);
         await notifier.SendAsync(content);

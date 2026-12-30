@@ -9,6 +9,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using BetterGenshinImpact.Service.Notification.Model;
+using BetterGenshinImpact.Service.Notification;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
 
@@ -40,7 +41,7 @@ public class WorkWeixinNotifier : INotifier
             // If there's a screenshot, send it first as an image
             if (content.Screenshot != null)
             {
-                var imagePayload = await TransformImageData(content.Screenshot);
+                var imagePayload = await TransformImageData(content.EncodedScreenshot);
                 var imageResponse = await _httpClient.PostAsync(Endpoint, imagePayload);
 
                 if (!imageResponse.IsSuccessStatusCode)
@@ -73,9 +74,15 @@ public class WorkWeixinNotifier : INotifier
         }
     }
 
-    private async Task<StringContent> TransformImageData(Image<Rgb24> screenshot)
+    private async Task<StringContent> TransformImageData(EncodedNotificationScreenshot? screenshot)
     {
-        var base64Image = ConvertImageToBase64(screenshot, out var md5Image);
+        if (screenshot == null)
+        {
+            throw new NotifierException("通知截图编码失败，无法发送企业微信图片");
+        }
+
+        var base64Image = screenshot.ToBase64();
+        var md5Image = Convert.ToHexString(MD5.HashData(screenshot.Bytes)).ToLowerInvariant();
         
         var imageMessage = new
         {
@@ -106,23 +113,4 @@ public class WorkWeixinNotifier : INotifier
         return new StringContent(serializedTextData, Encoding.UTF8, "application/json");
     }
 
-    private string ConvertImageToBase64(Image<Rgb24> image, out string md5Hash)
-    {
-        using (var ms = new MemoryStream())
-        {
-            // Save the image to a MemoryStream in JPEG format
-            image.SaveAsJpeg(ms);
-            byte[] imageBytes = ms.ToArray();
-
-            // Convert to Base64 (this will produce a single-line string)
-            string base64String = Convert.ToBase64String(imageBytes);
-
-            // Compute the MD5 hash of the raw byte data
-            byte[] hashBytes = MD5.HashData(imageBytes);
-            // Convert hash bytes to a hex string
-            md5Hash = BitConverter.ToString(hashBytes).Replace("-", "").ToLower();
-
-            return base64String;
-        }
-    }
 }

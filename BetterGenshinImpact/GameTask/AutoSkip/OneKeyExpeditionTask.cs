@@ -2,6 +2,7 @@ using BetterGenshinImpact.Core.Input;
 using BetterGenshinImpact.Core.Recognition;
 using BetterGenshinImpact.GameTask.AutoGeniusInvokation.Exception;
 using BetterGenshinImpact.GameTask.Common;
+using BetterGenshinImpact.GameTask.Common.BgiVision;
 using Microsoft.Extensions.Logging;
 using System;
 using static BetterGenshinImpact.GameTask.Common.TaskControl;
@@ -11,8 +12,10 @@ namespace BetterGenshinImpact.GameTask.AutoSkip;
 
 public class OneKeyExpeditionTask
 {
-    public void Run()
+    /// <summary>执行一键领取与再次派遣，返回是否确认已退出派遣页面。</summary>
+    public bool Run()
     {
+        var completed = false;
         try
         {
             SystemControl.ActivateWindow();
@@ -48,7 +51,10 @@ public class OneKeyExpeditionTask
                     // 3.退出派遣页面 ESC
                     Sleep(500);
                     InputHub.Foreground.Keyboard.KeyPress(VK.VK_ESCAPE);
-                    Logger.LogInformation("探索派遣：{Text}", "完成");
+                    Sleep(500);
+                    using var afterExit = CaptureToRectArea();
+                    completed = Bv.IsInMainUi(afterExit) || Bv.IsInTalkUi(afterExit);
+                    Logger.LogInformation("探索派遣：{Text}", completed ? "完成" : "已发送退出但未确认主界面");
                     break;
                 }
                 else
@@ -71,5 +77,6 @@ public class OneKeyExpeditionTask
         {
             TaskContext.Instance().Runtime?.MaskWindowDrawingBoard.ClearAll();
         }
+        return completed;
     }
 }

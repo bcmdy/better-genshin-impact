@@ -74,7 +74,7 @@ public class WebhookNotifier : INotifier
             { "result", notificationData.Result },
             { "timestamp", notificationData.Timestamp },
             // 修改截图数据的处理方式，先转换为字节数组再进行 Base64 编码
-            { "screenshot", ConvertToBase64(notificationData.Screenshot) },
+            { "screenshot", notificationData.EncodedScreenshot?.ToBase64() },
             { "message", notificationData.Message },
             { "data", notificationData.Data }
         };
@@ -84,16 +84,4 @@ public class WebhookNotifier : INotifier
         return new StringContent(serializedData, Encoding.UTF8, "application/json");
     }
 
-    // 添加新的辅助方法，用于将图像转换为 Base64 字符串
-    private static string? ConvertToBase64(Image<Rgb24>? imageObj)
-    {
-        if (imageObj == null)
-        {
-            return null;
-        }
-
-        using var ms = new MemoryStream();
-        imageObj.Save(ms, new JpegEncoder());
-        return Convert.ToBase64String(ms.ToArray());
-    }
 }
